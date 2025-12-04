@@ -1,0 +1,759 @@
+export const generateReport = (issues, keyboardResults = null, aiInsights = null) => {
+  const timestamp = new Date().toLocaleString();
+  const url = window.location.href;
+
+
+
+  const summary = {
+    total: issues.length,
+    critical: issues.filter(i => i.impact === 'critical').length,
+    serious: issues.filter(i => i.impact === 'serious').length,
+    moderate: issues.filter(i => i.impact === 'moderate').length,
+    minor: issues.filter(i => i.impact === 'minor').length,
+    keyboardScore: keyboardResults ? keyboardResults.overallScore : 'N/A',
+    aiScore: aiInsights ? aiInsights.score : 'N/A'
+  };
+
+  // WCAG level breakdown
+  const wcagBreakdown = {
+    A: issues.filter(i => i.wcagLevel === 'A').length,
+    AA: issues.filter(i => i.wcagLevel === 'AA').length,
+    AAA: issues.filter(i => i.wcagLevel === 'AAA').length
+  };
+
+  // Helper function to escape HTML
+  const escapeHtml = (text) => {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  };
+
+  // Build issues HTML separately
+  const issuesHtml = issues.map((issue, issueIdx) => {
+    const nodesHtml = issue.nodes.map((node, nodeIdx) => {
+      const targetStr = Array.isArray(node.target) ? node.target.join(' > ') : String(node.target);
+      const failureSummary = node.failureSummary || 'No additional details available';
+
+      return `
+            <div class="occurrence">
+              <div class="occurrence-header">
+                <span class="occurrence-number">#${nodeIdx + 1}</span>
+                <span class="occurrence-label">Element Location</span>
+              </div>
+              <div class="occurrence-selector">
+                <code>${escapeHtml(targetStr)}</code>
+              </div>
+              <div class="occurrence-details">
+                <strong>Issue Details:</strong>
+                <p>${escapeHtml(failureSummary)}</p>
+              </div>
+            </div>`;
+    }).join('');
+
+    const impactClass = issue.impact || 'minor';
+    const impactIcon = {
+      critical: '🔴',
+      serious: '🟠',
+      moderate: '🟡',
+      minor: '🔵'
+    }[impactClass] || '⚪';
+
+    return `
+        <div class="issue" id="issue-${issueIdx}">
+          <div class="issue-number">Issue ${issueIdx + 1} of ${issues.length}</div>
+          <div class="issue-header">
+            <div class="issue-title-row">
+              <div class="badge-group">
+                <span class="badge ${impactClass}">${impactIcon} ${impactClass.toUpperCase()}</span>
+                ${issue.wcagLevel ? `<span class="badge wcag-badge-${issue.wcagLevel.toLowerCase()}">WCAG ${issue.wcagLevel}</span>` : ''}
+                ${issue.wcagVersions && issue.wcagVersions.length > 0 ? `<span class="badge version-badge">${issue.wcagVersions.join(', ')}</span>` : ''}
+              </div>
+              <span class="issue-id">${issue.id}</span>
+            </div>
+          </div>
+          <h3 class="issue-title">${escapeHtml(issue.help)}</h3>
+          <div class="issue-description">
+            <p>${escapeHtml(issue.description || 'No description available')}</p>
+          </div>
+          <div class="issue-meta">
+            <div class="meta-item">
+              <strong>Impact Level:</strong> ${impactClass}
+            </div>
+            <div class="meta-item">
+              <strong>WCAG Rule:</strong> ${issue.id}
+            </div>
+            ${issue.wcagLevel ? `<div class="meta-item"><strong>WCAG Level:</strong> ${issue.wcagLevel}</div>` : ''}
+            <div class="meta-item">
+              <strong>Affected Elements:</strong> ${issue.nodes.length}
+            </div>
+          </div>
+          <div class="issue-help">
+            <a href="${issue.helpUrl}" target="_blank" rel="noopener noreferrer">
+              📚 Learn more about this accessibility issue →
+            </a>
+          </div>
+          <div class="occurrences-section">
+            <h4>📍 Affected Elements (${issue.nodes.length} total)</h4>
+            ${nodesHtml}
+          </div>
+        </div>`;
+  }).join('');
+
+  // Build Keyboard Results HTML
+  let keyboardHtml = '';
+  if (keyboardResults) {
+    const getStatusBadge = (passed) => passed
+      ? '<span class="badge" style="background: #dcfce7; color: #166534; border: 1px solid #86efac;">PASSED</span>'
+      : '<span class="badge" style="background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;">FAILED</span>';
+
+    keyboardHtml = `
+      <div class="section-header">
+        <h2>⌨️ Keyboard Navigation Results</h2>
+        <p>Analysis of keyboard accessibility and focus management</p>
+      </div>
+      
+      <div class="summary-section" style="background: white; border: none; padding-top: 0;">
+        <div class="summary">
+            <div class="card" style="border-left: 4px solid #6366f1;">
+                <h3 style="color: #4f46e5;">${keyboardResults.overallScore}%</h3>
+                <p>Keyboard Score</p>
+            </div>
+            <div class="card" style="border-left: 4px solid ${keyboardResults.totalIssues === 0 ? '#10b981' : '#ef4444'};">
+                <h3 style="${keyboardResults.totalIssues === 0 ? 'color: #059669;' : 'color: #dc2626;'}">${keyboardResults.totalIssues}</h3>
+                <p>Keyboard Issues</p>
+            </div>
+        </div>
+      </div>
+
+      <div class="issue" style="margin-top: 2rem;">
+        <h3 class="issue-title">Detailed Keyboard Tests</h3>
+        <div class="occurrence-details">
+            <div style="display: grid; gap: 1rem;">
+                ${Object.entries(keyboardResults.tests).map(([key, test]) => `
+                    <div style="padding: 1rem; background: #f9fafb; border-radius: 8px; border: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <strong style="text-transform: capitalize;">${key.replace(/([A-Z])/g, ' $1').trim()}</strong>
+                            ${test.issues && test.issues.length > 0 ? `<p style="color: #dc2626; font-size: 0.875rem; margin-top: 0.25rem;">${test.issues.length} issues found</p>` : ''}
+                        </div>
+                        ${getStatusBadge(test.passed)}
+                    </div>
+                    ${test.issues && test.issues.length > 0 ? `
+                        <div style="margin-left: 1rem; margin-bottom: 1rem; padding-left: 1rem; border-left: 2px solid #fee2e2;">
+                            ${test.issues.map(issue => `
+                                <div style="font-size: 0.875rem; color: #b91c1c; margin-top: 0.5rem;">
+                                    • ${escapeHtml(issue.message)} ${issue.element ? `(${escapeHtml(issue.element.tagName)})` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                    ` : ''}
+                `).join('')}
+            </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const htmlContent = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AccessiSense Report - ${issues.length} Issues Found</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      line-height: 1.6; 
+      color: #1f2937; 
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      padding: 2rem 1rem;
+      min-height: 100vh;
+    }
+    
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+      overflow: hidden;
+    }
+    
+    .header {
+      background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
+      color: white;
+      padding: 3rem 2rem;
+      text-align: center;
+    }
+    
+    .header h1 {
+      font-size: 2.5rem;
+      font-weight: 800;
+      margin-bottom: 1rem;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    }
+    
+    .header-meta {
+      display: flex;
+      justify-content: center;
+      gap: 2rem;
+      flex-wrap: wrap;
+      margin-top: 1.5rem;
+      font-size: 0.95rem;
+      opacity: 0.95;
+    }
+    
+    .header-meta-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    
+    .header-meta-item strong {
+      font-weight: 600;
+    }
+    
+    .summary-section {
+      padding: 2rem;
+      background: #f9fafb;
+      border-bottom: 2px solid #e5e7eb;
+    }
+    
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1.5rem;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    
+    .card {
+      background: white;
+      padding: 2rem;
+      border-radius: 12px;
+      text-align: center;
+      border: 2px solid #e5e7eb;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    
+    .card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 8px 12px rgba(0,0,0,0.1);
+    }
+    
+    .card h3 {
+      font-size: 3rem;
+      font-weight: 800;
+      color: #2563eb;
+      margin-bottom: 0.5rem;
+    }
+    
+    .card p {
+      color: #6b7280;
+      font-size: 0.875rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-weight: 600;
+    }
+    
+    .card.critical h3 { color: #dc2626; }
+    .card.serious h3 { color: #ea580c; }
+    .card.moderate h3 { color: #ca8a04; }
+    .card.minor h3 { color: #2563eb; }
+    
+    .content {
+      padding: 2rem;
+    }
+    
+    .section-header {
+      text-align: center;
+      margin: 2rem 0 3rem;
+    }
+    
+    .section-header h2 {
+      font-size: 2rem;
+      color: #1e40af;
+      margin-bottom: 0.5rem;
+    }
+    
+    .section-header p {
+      color: #6b7280;
+      font-size: 1rem;
+    }
+    
+    .issue {
+      background: white;
+      border: 2px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 2rem;
+      margin-bottom: 2rem;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+      page-break-inside: avoid;
+    }
+    
+    .issue-number {
+      display: inline-block;
+      background: #f3f4f6;
+      color: #6b7280;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.25rem 0.75rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    
+    .issue-header {
+      margin-bottom: 1rem;
+    }
+    
+    .issue-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    
+    .badge-group {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    
+    .badge {
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.025em;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    
+    .badge.critical {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 2px solid #fca5a5;
+    }
+    
+    .badge.serious {
+      background: #ffedd5;
+      color: #9a3412;
+      border: 2px solid #fdba74;
+    }
+    
+    .badge.moderate {
+      background: #fef9c3;
+      color: #854d0e;
+      border: 2px solid #fde047;
+    }
+    
+    .badge.minor {
+      background: #dbeafe;
+      color: #1e40af;
+      border: 2px solid #93c5fd;
+    }
+    
+    .badge.wcag-badge-a {
+      background: #10b98120;
+      color: #059669;
+      border: 2px solid #10b981;
+      font-size: 0.75rem;
+    }
+    
+    .badge.wcag-badge-aa {
+      background: #3b82f620;
+      color: #1d4ed8;
+      border: 2px solid #3b82f6;
+      font-size: 0.75rem;
+    }
+    
+    .badge.wcag-badge-aaa {
+      background: #8b5cf620;
+      color: #6d28d9;
+      border: 2px solid #8b5cf6;
+      font-size: 0.75rem;
+    }
+    
+    .badge.version-badge {
+      background: #f3f4f6;
+      color: #6b7280;
+      border: 2px solid #d1d5db;
+      font-size: 0.7rem;
+    }
+    
+    .issue-id {
+      font-family: 'Courier New', monospace;
+      color: #6b7280;
+      font-size: 0.875rem;
+      background: #f3f4f6;
+      padding: 0.25rem 0.75rem;
+      border-radius: 6px;
+    }
+    
+    .issue-title {
+      font-size: 1.5rem;
+      color: #1f2937;
+      margin: 1rem 0;
+      font-weight: 700;
+    }
+    
+    .issue-description {
+      background: #f9fafb;
+      padding: 1.5rem;
+      border-radius: 8px;
+      border-left: 4px solid #3b82f6;
+      margin: 1.5rem 0;
+    }
+    
+    .issue-description p {
+      color: #4b5563;
+      line-height: 1.7;
+    }
+    
+    .issue-meta {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin: 1.5rem 0;
+      padding: 1.5rem;
+      background: #f9fafb;
+      border-radius: 8px;
+    }
+    
+    .meta-item {
+      font-size: 0.875rem;
+    }
+    
+    .meta-item strong {
+      color: #1f2937;
+      display: block;
+      margin-bottom: 0.25rem;
+    }
+    
+    .issue-help {
+      margin: 1.5rem 0;
+    }
+    
+    .issue-help a {
+      color: #2563eb;
+      text-decoration: none;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1.5rem;
+      background: #eff6ff;
+      border-radius: 8px;
+      transition: all 0.2s;
+    }
+    
+    .issue-help a:hover {
+      background: #dbeafe;
+      transform: translateX(4px);
+    }
+    
+    .occurrences-section {
+      margin-top: 2rem;
+      padding-top: 2rem;
+      border-top: 2px solid #e5e7eb;
+    }
+    
+    .occurrences-section h4 {
+      font-size: 1.25rem;
+      color: #1f2937;
+      margin-bottom: 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    
+    .occurrence {
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-left: 4px solid #3b82f6;
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+    }
+    
+    .occurrence-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    
+    .occurrence-number {
+      background: #3b82f6;
+      color: white;
+      font-weight: 700;
+      font-size: 0.75rem;
+      padding: 0.25rem 0.75rem;
+      border-radius: 6px;
+    }
+    
+    .occurrence-label {
+      color: #6b7280;
+      font-size: 0.875rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    
+    .occurrence-selector {
+      margin: 1rem 0;
+    }
+    
+    .occurrence-selector code {
+      display: block;
+      background: white;
+      padding: 1rem;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      word-break: break-all;
+      font-family: 'Courier New', monospace;
+      border: 1px solid #e5e7eb;
+      color: #1f2937;
+      line-height: 1.6;
+    }
+    
+    .occurrence-details {
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid #e5e7eb;
+    }
+    
+    .occurrence-details strong {
+      color: #1f2937;
+      display: block;
+      margin-bottom: 0.5rem;
+      font-size: 0.875rem;
+    }
+    
+    .occurrence-details p {
+      color: #4b5563;
+      font-size: 0.875rem;
+      line-height: 1.6;
+    }
+    
+    .footer {
+      background: #f9fafb;
+      padding: 2rem;
+      text-align: center;
+      border-top: 2px solid #e5e7eb;
+      margin-top: 3rem;
+    }
+    
+    .footer p {
+      color: #6b7280;
+      font-size: 0.875rem;
+    }
+    
+    .footer strong {
+      color: #1f2937;
+    }
+    
+    @media print {
+      body { background: white; padding: 0; }
+      .container { box-shadow: none; }
+      .issue { page-break-inside: avoid; }
+      @page { margin: 1.5cm; }
+    }
+    
+    @media (max-width: 768px) {
+      .header h1 { font-size: 1.75rem; }
+      .summary { grid-template-columns: 1fr 1fr; }
+      .card h3 { font-size: 2rem; }
+      .issue-title { font-size: 1.25rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🔍 AccessiSense Accessibility Report</h1>
+      <div class="header-meta">
+        <div class="header-meta-item">
+          <strong>URL:</strong> ${escapeHtml(url)}
+        </div>
+        <div class="header-meta-item">
+          <strong>Generated:</strong> ${timestamp}
+        </div>
+        <div class="header-meta-item">
+          <strong>Issues Found:</strong> ${issues.length}
+        </div>
+      </div>
+    </div>
+
+    <div class="summary-section">
+      <div class="summary">
+        <div class="card">
+          <h3>${summary.total}</h3>
+          <p>Total Issues</p>
+        </div>
+        <div class="card critical">
+          <h3>${summary.critical}</h3>
+          <p>Critical</p>
+        </div>
+        <div class="card serious">
+          <h3>${summary.serious}</h3>
+          <p>Serious</p>
+        </div>
+        <div class="card moderate">
+          <h3>${summary.moderate}</h3>
+          <p>Moderate</p>
+        </div>
+      </div>
+    </div>
+    
+    ${wcagBreakdown.A + wcagBreakdown.AA + wcagBreakdown.AAA > 0 ? `
+    <div class="summary-section" style="padding-top: 0;">
+      <h3 style="text-align: center; color: #1e40af; margin-bottom: 1.5rem; font-size: 1.25rem;">WCAG Conformance Level Breakdown</h3>
+      <div class="summary">
+        <div class="card" style="border-left: 4px solid #10b981;">
+          <h3 style="color: #059669;">${wcagBreakdown.A}</h3>
+          <p>Level A Issues</p>
+        </div>
+        <div class="card" style="border-left: 4px solid #3b82f6;">
+          <h3 style="color: #1d4ed8;">${wcagBreakdown.AA}</h3>
+          <p>Level AA Issues</p>
+        </div>
+        <div class="card" style="border-left: 4px solid #8b5cf6;">
+          <h3 style="color: #6d28d9;">${wcagBreakdown.AAA}</h3>
+          <p>Level AAA Issues</p>
+        </div>
+      </div>
+    </div>
+    ` : ''}
+
+    ${aiInsights ? `
+    <div class="section-header">
+        <h2>✨ AI Accessibility Insights</h2>
+        <p>Smart analysis and prioritization powered by Gemini AI</p>
+    </div>
+
+    <div class="summary-section" style="background: white; border: none; padding-top: 0;">
+        <div class="summary">
+            <div class="card" style="border-left: 4px solid #8b5cf6;">
+                <h3 style="color: #7c3aed;">${aiInsights.score}</h3>
+                <p>AI Score</p>
+            </div>
+            <div class="card" style="border-left: 4px solid #3b82f6; text-align: left; grid-column: span 2;">
+                <h4 style="color: #1e40af; margin-bottom: 0.5rem;">Executive Summary</h4>
+                <p style="text-transform: none; font-weight: 400; color: #4b5563;">${escapeHtml(aiInsights.summary)}</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="content" style="padding-top: 0;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 2rem;">
+            ${aiInsights.priorities && aiInsights.priorities.length > 0 ? `
+            <div class="issue" style="margin-top: 0;">
+                <h3 class="issue-title" style="color: #991b1b; font-size: 1.25rem;">🔥 Top Priorities</h3>
+                <ul style="list-style: none; padding: 0;">
+                    ${aiInsights.priorities.map((p, i) => `
+                        <li style="background: #fef2f2; border: 1px solid #fee2e2; padding: 1rem; margin-bottom: 0.5rem; border-radius: 8px; color: #991b1b;">
+                            <strong>#${i + 1}</strong> ${escapeHtml(p)}
+                        </li>
+                    `).join('')}
+                </ul>
+            </div>
+            ` : ''}
+
+            ${aiInsights.quickWins && aiInsights.quickWins.length > 0 ? `
+            <div class="issue" style="margin-top: 0;">
+                <h3 class="issue-title" style="color: #0f766e; font-size: 1.25rem;">⚡ Quick Wins</h3>
+                <ul style="list-style: none; padding: 0;">
+                    ${aiInsights.quickWins.map(w => `
+                        <li style="background: #f0fdfa; border: 1px solid #ccfbf1; padding: 1rem; margin-bottom: 0.5rem; border-radius: 8px; color: #0f766e; display: flex; gap: 0.5rem;">
+                            <span>✓</span> ${escapeHtml(w)}
+                        </li>
+                    `).join('')}
+                </ul>
+            </div>
+            ` : ''}
+        </div>
+    </div>
+    ` : ''}
+
+    ${keyboardResults ? keyboardHtml : ''}
+
+    <div class="content">
+      <div class="section-header">
+        <h2>📋 Detailed Issue Breakdown</h2>
+        <p>Complete analysis of all ${issues.length} accessibility issues found on this page</p>
+      </div>
+
+      ${issuesHtml}
+    </div>
+
+    <div class="footer">
+      <p>
+        <strong>Report Complete</strong> • Generated by AccessiSense • 
+        ${issues.length} issues documented across ${issues.reduce((sum, i) => sum + i.nodes.length, 0)} element occurrences
+      </p>
+      <p style="margin-top: 0.5rem; font-size: 0.75rem;">
+        For best results, print this report to PDF using your browser's print function
+      </p>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  try {
+    const blob = new Blob([htmlContent], { type: 'text/html; charset=utf-8' });
+    const downloadUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = `accessisense-report-${Date.now()}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(downloadUrl);
+  } catch (error) {
+    console.error('AccessiSense: Failed to generate report', error);
+    alert('Failed to generate report. Please try again.');
+  }
+};
+
+export const exportJson = (issues, keyboardResults = null, aiInsights = null) => {
+  try {
+    const data = {
+      timestamp: new Date().toISOString(),
+      url: window.location.href,
+      totalIssues: issues.length,
+      totalOccurrences: issues.reduce((sum, i) => sum + i.nodes.length, 0),
+      summary: {
+        critical: issues.filter(i => i.impact === 'critical').length,
+        serious: issues.filter(i => i.impact === 'serious').length,
+        moderate: issues.filter(i => i.impact === 'moderate').length,
+        minor: issues.filter(i => i.impact === 'minor').length,
+      },
+      issues,
+      keyboardResults,
+      aiInsights
+    };
+
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json; charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `accessisense-data-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error('AccessiSense: Failed to export JSON', error);
+    alert('Failed to export data. Please try again.');
+  }
+};

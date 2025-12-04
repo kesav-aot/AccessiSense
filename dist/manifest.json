@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "AccessiSense",
+  "version": "1.0.0",
+  "description": "AI-powered accessibility co-pilot for developers.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "sidePanel",
+    "tabs"
+  ],
+  "action": {
+    "default_popup": "src/popup/index.html"
+  },
+  "background": {
+    "service_worker": "service-worker-loader.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "js": [
+        "assets/index.jsx-loader-BZaoIYCa.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
+  },
+  "icons": {
+    "16": "public/vite.svg",
+    "48": "public/vite.svg",
+    "128": "public/vite.svg"
+  },
+  "web_accessible_resources": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "resources": [
+        "assets/client-DlnFrWvS.js",
+        "assets/x-F0KMSd2T.js",
+        "assets/index.jsx-CDL7hSqB.js"
+      ],
+      "use_dynamic_url": false
+    }
+  ]
+}
