@@ -65,7 +65,7 @@ export const getExplanationAndFix = async (issue, htmlContext) => {
     You are an expert accessibility developer.
     The following HTML snippet has an accessibility error:
     
-    HTML: \`${htmlContext}\`
+    HTML: \`${htmlContext.substring(0, 1000)}${htmlContext.length > 1000 ? '...' : ''}\`
     Error: ${issue.help} (${issue.id})
     Impact: ${issue.impact}
     

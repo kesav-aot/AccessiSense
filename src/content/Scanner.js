@@ -6,6 +6,8 @@ import {
     WCAG_LEVELS
 } from '../utils/wcagConfig.js';
 
+import { runAllCustomValidators } from './CustomValidators.js';
+
 // Track if a scan is currently running
 let isScanning = false;
 
@@ -18,6 +20,11 @@ let isScanning = false;
 function matchesWCAGLevels(violation, selectedLevels, includeBestPractices = true) {
     if (!selectedLevels || selectedLevels.length === 0) {
         return true; // No filter, show all
+    }
+
+    // Always show custom validators if they found something
+    if (violation.source === 'custom-validator') {
+        return true;
     }
 
     const violationLevel = getWCAGLevelFromTags(violation.tags);
@@ -67,15 +74,17 @@ export const runScan = async (config = {}) => {
     isScanning = true;
     try {
         // Build axe-core configuration based on WCAG preferences
-        // Note: We run with tags to optimize, but still need to filter results
-        const axeConfig = config.levels && config.version
-            ? buildAxeConfig(config.levels, config.version, config.includeBestPractices)
-            : {
-                runOnly: {
-                    type: 'tag',
-                    values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']
-                }
-            }; // Use default axe-core rules if no config provided
+        // We now default to MAXIMUM coverage if no specific config is passed,
+        // or if we want to capture everything and filter later.
+
+        // For production "maximum issue finding", we use all tags
+        const axeConfig = {
+            runOnly: {
+                type: 'tag',
+                values: ['wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice', 'experimental', 'section508']
+            },
+            resultTypes: ['violations', 'incomplete'] // Also capture incomplete items that might need manual review
+        };
 
         // Ensure iframes are scanned initially
         axeConfig.iframes = true;
@@ -104,6 +113,16 @@ export const runScan = async (config = {}) => {
             wcagLevel: getWCAGLevelFromTags(violation.tags),
             wcagVersions: getWCAGVersionsFromTags(violation.tags)
         }));
+
+        // Run Custom Validators
+        try {
+            const customIssues = runAllCustomValidators();
+            if (customIssues && customIssues.length > 0) {
+                enrichedViolations = [...enrichedViolations, ...customIssues];
+            }
+        } catch (customError) {
+            console.error('AccessiSense: Custom validation failed', customError);
+        }
 
         // Post-scan filtering: Only show violations matching selected WCAG levels
         if (config.levels && config.levels.length > 0) {

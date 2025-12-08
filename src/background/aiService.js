@@ -103,6 +103,7 @@ export const getExplanationAndFix = async (issue, htmlContext) => {
 
     try {
         const response = await callGeminiWithFallback(prompt);
+        if (!response) throw new Error('No response from AI');
         const text = response.text();
         try {
             // Clean up markdown code blocks if present
@@ -200,6 +201,7 @@ Format as JSON: {
 
     try {
         const response = await callGeminiWithFallback(prompt);
+        if (!response) throw new Error('No response from AI');
         const text = response.text();
         const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
         return JSON.parse(jsonStr);
@@ -239,6 +241,7 @@ Format as JSON: {
 
     try {
         const response = await callGeminiWithFallback(prompt);
+        if (!response) throw new Error('No response from AI');
         const text = response.text();
         const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
         return JSON.parse(jsonStr);
@@ -274,6 +277,7 @@ Format as JSON: {
 
     try {
         const response = await callGeminiWithFallback(prompt);
+        if (!response) throw new Error('No response from AI');
         const text = response.text();
         const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
         return JSON.parse(jsonStr);

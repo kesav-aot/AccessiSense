@@ -35,6 +35,26 @@ export const AXE_WCAG_TAGS = {
     'wcag-aaa-2.2': ['wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 };
 
+// Maximum coverage tags for comprehensive scanning
+export const MAX_COVERAGE_TAGS = [
+    // WCAG 2.0
+    'wcag2a', 'wcag2aa', 'wcag2aaa',
+    // WCAG 2.1
+    'wcag21a', 'wcag21aa',
+    // WCAG 2.2
+    'wcag22aa',
+    // Additional standards
+    'section508',
+    'best-practice',
+    'experimental',
+    // Categories
+    'cat.aria', 'cat.color', 'cat.forms', 'cat.keyboard',
+    'cat.language', 'cat.name-role-value', 'cat.parsing',
+    'cat.semantics', 'cat.sensory-and-visual-cues',
+    'cat.structure', 'cat.tables', 'cat.text-alternatives',
+    'cat.time-and-media'
+];
+
 // WCAG Level Descriptions
 export const WCAG_LEVEL_INFO = {
     A: {

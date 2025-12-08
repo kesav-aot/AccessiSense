@@ -330,7 +330,11 @@ export async function runKeyboardTest() {
             keyboardTraps: detectKeyboardTraps(),
             skipLinks: testSkipLinks(),
             interactiveElements: testInteractiveElements(),
-            keyboardShortcuts: testKeyboardShortcuts()
+            keyboardShortcuts: testKeyboardShortcuts(),
+            ariaStates: testAriaStates(),
+            liveRegions: testLiveRegions(),
+            scrollableRegions: testScrollableRegions(),
+            dragAndDrop: testDragDrop()
         }
     };
 
@@ -344,4 +348,134 @@ export async function runKeyboardTest() {
         .reduce((sum, test) => sum + (test.issues?.length || 0), 0);
 
     return results;
+}
+
+/**
+ * Test ARIA state changes
+ */
+export function testAriaStates() {
+    const expandedElements = document.querySelectorAll('[aria-expanded]');
+    const selectedElements = document.querySelectorAll('[aria-selected]');
+    const checkedElements = document.querySelectorAll('[aria-checked]');
+
+    const issues = [];
+
+    // Check if aria-expanded elements are interactive
+    expandedElements.forEach(el => {
+        if (!isInteractive(el)) {
+            issues.push({
+                element: getSelector(el),
+                type: 'static-aria-expanded',
+                message: 'Element has aria-expanded but is not interactive',
+                severity: 'moderate'
+            });
+        }
+    });
+
+    return {
+        elementsChecked: expandedElements.length + selectedElements.length + checkedElements.length,
+        issues,
+        passed: issues.length === 0
+    };
+}
+
+/**
+ * Test Live Regions
+ */
+export function testLiveRegions() {
+    const liveRegions = document.querySelectorAll('[aria-live]');
+    const issues = [];
+
+    liveRegions.forEach(el => {
+        const role = el.getAttribute('role');
+        if (role === 'alert' && el.getAttribute('aria-live') !== 'assertive') {
+            // Alerts are implicitly assertive, but explicit mismatch is worth noting
+        }
+
+        // Check if live region is empty initially (common pattern, not necessarily an issue but good to know)
+    });
+
+    return {
+        liveRegionsFound: liveRegions.length,
+        issues,
+        passed: true // Mostly informational for now
+    };
+}
+
+/**
+ * Test Scrollable Regions
+ */
+export function testScrollableRegions() {
+    const allElements = document.querySelectorAll('*');
+    const scrollable = [];
+    const issues = [];
+
+    allElements.forEach(el => {
+        if (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) {
+            const style = window.getComputedStyle(el);
+            if (style.overflow !== 'hidden' && style.overflow !== 'visible') {
+                scrollable.push(el);
+
+                // Scrollable regions must be keyboard accessible
+                if (el.tabIndex < 0 && el.tagName !== 'BODY' && el.tagName !== 'HTML') {
+                    issues.push({
+                        element: getSelector(el),
+                        type: 'inaccessible-scrollable-region',
+                        message: 'Scrollable region is not keyboard accessible (needs tabindex="0")',
+                        severity: 'serious'
+                    });
+                }
+            }
+        }
+    });
+
+    return {
+        scrollableRegionsFound: scrollable.length,
+        issues,
+        passed: issues.length === 0
+    };
+}
+
+/**
+ * Test Drag and Drop
+ */
+export function testDragDrop() {
+    const draggable = document.querySelectorAll('[draggable="true"]');
+    const issues = [];
+
+    draggable.forEach(el => {
+        // Check for keyboard alternative (usually aria-describedby pointing to instructions)
+        const describedBy = el.getAttribute('aria-describedby');
+        const role = el.getAttribute('role');
+
+        if (!describedBy && role !== 'application') {
+            issues.push({
+                element: getSelector(el),
+                type: 'draggable-no-keyboard-alt',
+                message: 'Draggable element may lack keyboard alternative instructions',
+                severity: 'moderate'
+            });
+        }
+    });
+
+    return {
+        draggableElements: draggable.length,
+        issues,
+        passed: issues.length === 0
+    };
+}
+
+/**
+ * Helper to check if element is interactive
+ */
+function isInteractive(el) {
+    return el.tagName === 'BUTTON' ||
+        el.tagName === 'A' ||
+        el.tagName === 'INPUT' ||
+        el.tagName === 'SELECT' ||
+        el.tagName === 'TEXTAREA' ||
+        el.hasAttribute('onclick') ||
+        el.getAttribute('role') === 'button' ||
+        el.getAttribute('role') === 'link' ||
+        el.tabIndex >= 0;
 }

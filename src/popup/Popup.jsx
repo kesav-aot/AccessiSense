@@ -101,8 +101,10 @@ const Popup = () => {
                     </p>
                     <button
                         onClick={async () => {
+                            let tab = null;
                             try {
-                                const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                                const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                                tab = activeTab;
 
                                 if (!tab || !tab.id) {
                                     setStatus('No active tab found');
@@ -110,7 +112,7 @@ const Popup = () => {
                                     return;
                                 }
 
-                                if (tab.url && (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://'))) {
+                                if (tab.url && (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://') || tab.url.startsWith('edge://'))) {
                                     setStatus('Cannot scan Chrome internal pages');
                                     setTimeout(() => setStatus(''), 3000);
                                     return;
@@ -119,9 +121,11 @@ const Popup = () => {
                                 await chrome.tabs.sendMessage(tab.id, { action: 'toggle_sidebar' });
                                 window.close();
                             } catch (error) {
-                                console.error('Failed to launch sidebar:', error);
-                                setStatus('Please refresh the page and try again');
-                                setTimeout(() => setStatus(''), 3000);
+                                console.log('Connection failed:', error);
+                                // Content script not loaded on this page - user needs to refresh
+                                // Content scripts are automatically injected on page load via manifest
+                                setStatus('Please refresh the page first, then try again');
+                                setTimeout(() => setStatus(''), 4000);
                             }
                         }}
                         className="w-full bg-blue-600 text-white p-2.5 rounded-lg text-sm font-bold hover:bg-blue-700 active:scale-95 transition-all shadow-md shadow-md shadow-blue-500/20 flex items-center justify-center gap-2"
@@ -188,8 +192,8 @@ const Popup = () => {
                         <button
                             onClick={() => setAiProvider('auto')}
                             className={`flex-1 p-2.5 rounded-lg text-xs font-bold transition-all ${aiProvider === 'auto'
-                                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                                    : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
+                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                                : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
                                 }`}
                         >
                             Auto
@@ -197,8 +201,8 @@ const Popup = () => {
                         <button
                             onClick={() => setAiProvider('gemini')}
                             className={`flex-1 p-2.5 rounded-lg text-xs font-bold transition-all ${aiProvider === 'gemini'
-                                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                                    : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
+                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                                : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
                                 }`}
                         >
                             Gemini
@@ -206,8 +210,8 @@ const Popup = () => {
                         <button
                             onClick={() => setAiProvider('groq')}
                             className={`flex-1 p-2.5 rounded-lg text-xs font-bold transition-all ${aiProvider === 'groq'
-                                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                                    : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
+                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                                : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
                                 }`}
                         >
                             Groq

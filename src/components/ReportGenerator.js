@@ -29,11 +29,94 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
     return div.innerHTML;
   };
 
+  // Helper function to parse element details from HTML string
+  const parseElementDetails = (html) => {
+    if (!html) return null;
+
+    // Extract tag name
+    const tagMatch = html.match(/^<(\w+)/);
+    const tagName = tagMatch ? tagMatch[1].toLowerCase() : null;
+
+    // Extract ID
+    const idMatch = html.match(/\bid=["']([^"']+)["']/i);
+    const id = idMatch ? idMatch[1] : null;
+
+    // Extract classes
+    const classMatch = html.match(/\bclass=["']([^"']+)["']/i);
+    const classes = classMatch ? classMatch[1].split(/\s+/).filter(c => c) : [];
+
+    // Extract key accessibility attributes
+    const attrs = {};
+    const attrPatterns = [
+      { name: 'role', pattern: /\brole=["']([^"']+)["']/i },
+      { name: 'aria-label', pattern: /\baria-label=["']([^"']+)["']/i },
+      { name: 'aria-labelledby', pattern: /\baria-labelledby=["']([^"']+)["']/i },
+      { name: 'aria-describedby', pattern: /\baria-describedby=["']([^"']+)["']/i },
+      { name: 'alt', pattern: /\balt=["']([^"']*?)["']/i },
+      { name: 'title', pattern: /\btitle=["']([^"']+)["']/i },
+      { name: 'href', pattern: /\bhref=["']([^"']+)["']/i },
+      { name: 'src', pattern: /\bsrc=["']([^"']+)["']/i },
+      { name: 'type', pattern: /\btype=["']([^"']+)["']/i },
+      { name: 'name', pattern: /\bname=["']([^"']+)["']/i },
+      { name: 'tabindex', pattern: /\btabindex=["']([^"']+)["']/i },
+    ];
+
+    attrPatterns.forEach(({ name, pattern }) => {
+      const match = html.match(pattern);
+      if (match) attrs[name] = match[1];
+    });
+
+    return { tagName, id, classes, attrs };
+  };
+
+  // Helper function to truncate HTML for display
+  const truncateHtml = (html, maxLength = 300) => {
+    if (!html || html.length <= maxLength) return html;
+    return html.substring(0, maxLength) + '...';
+  };
+
   // Build issues HTML separately
   const issuesHtml = issues.map((issue, issueIdx) => {
     const nodesHtml = issue.nodes.map((node, nodeIdx) => {
       const targetStr = Array.isArray(node.target) ? node.target.join(' > ') : String(node.target);
       const failureSummary = node.failureSummary || 'No additional details available';
+      const htmlSnippet = node.html || '';
+      const elementDetails = parseElementDetails(htmlSnippet);
+
+      // Build element details HTML
+      let elementDetailsHtml = '';
+      if (elementDetails && elementDetails.tagName) {
+        const { tagName, id, classes, attrs } = elementDetails;
+
+        // Tag badge
+        elementDetailsHtml = `
+              <div class="element-details">
+                <div class="element-badges">
+                  <span class="tag-badge">&lt;${escapeHtml(tagName)}&gt;</span>
+                  ${id ? `<span class="id-badge">#${escapeHtml(id)}</span>` : ''}
+                  ${classes.length > 0 ? `<span class="class-badges">${classes.slice(0, 5).map(c => '<span class="class-badge">.' + escapeHtml(c) + '</span>').join('')}${classes.length > 5 ? '<span class="more-badge">+' + (classes.length - 5) + ' more</span>' : ''}</span>` : ''}
+                </div>
+                ${Object.keys(attrs).length > 0 ? `
+                <div class="element-attrs">
+                  ${Object.entries(attrs).map(([name, value]) => `
+                    <span class="attr-item">
+                      <span class="attr-name">${escapeHtml(name)}:</span>
+                      <span class="attr-value">${escapeHtml(value.length > 50 ? value.substring(0, 50) + '...' : value)}</span>
+                    </span>
+                  `).join('')}
+                </div>
+                ` : ''}
+              </div>`;
+      }
+
+      // Build HTML snippet section
+      const htmlSnippetHtml = htmlSnippet ? `
+              <div class="html-snippet">
+                <div class="snippet-header">
+                  <span class="snippet-label">📄 HTML Source</span>
+                </div>
+                <pre><code>${escapeHtml(truncateHtml(htmlSnippet, 400))}</code></pre>
+              </div>` : '';
 
       return `
             <div class="occurrence">
@@ -41,9 +124,11 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
                 <span class="occurrence-number">#${nodeIdx + 1}</span>
                 <span class="occurrence-label">Element Location</span>
               </div>
+              ${elementDetailsHtml}
               <div class="occurrence-selector">
                 <code>${escapeHtml(targetStr)}</code>
               </div>
+              ${htmlSnippetHtml}
               <div class="occurrence-details">
                 <strong>Issue Details:</strong>
                 <p>${escapeHtml(failureSummary)}</p>
@@ -543,6 +628,138 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
       color: #4b5563;
       font-size: 0.875rem;
       line-height: 1.6;
+    }
+    
+    /* Element Details Styles */
+    .element-details {
+      background: #f0f9ff;
+      border: 1px solid #bae6fd;
+      border-radius: 8px;
+      padding: 1rem;
+      margin: 1rem 0;
+    }
+    
+    .element-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 0.75rem;
+    }
+    
+    .tag-badge {
+      display: inline-block;
+      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+      color: white;
+      font-family: 'Courier New', monospace;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+    }
+    
+    .id-badge {
+      display: inline-block;
+      background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+      color: white;
+      font-family: 'Courier New', monospace;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.3rem 0.6rem;
+      border-radius: 4px;
+    }
+    
+    .class-badges {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+    }
+    
+    .class-badge {
+      display: inline-block;
+      background: #dbeafe;
+      color: #1e40af;
+      font-family: 'Courier New', monospace;
+      font-size: 0.7rem;
+      font-weight: 500;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      border: 1px solid #93c5fd;
+    }
+    
+    .more-badge {
+      display: inline-block;
+      background: #f3f4f6;
+      color: #6b7280;
+      font-size: 0.65rem;
+      padding: 0.2rem 0.4rem;
+      border-radius: 4px;
+    }
+    
+    .element-attrs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    
+    .attr-item {
+      display: inline-flex;
+      align-items: center;
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 4px;
+      padding: 0.25rem 0.5rem;
+      font-size: 0.75rem;
+    }
+    
+    .attr-name {
+      color: #059669;
+      font-weight: 600;
+      margin-right: 0.25rem;
+    }
+    
+    .attr-value {
+      color: #6b7280;
+      font-family: 'Courier New', monospace;
+      word-break: break-all;
+    }
+    
+    /* HTML Snippet Styles */
+    .html-snippet {
+      background: #1e293b;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 1rem 0;
+    }
+    
+    .snippet-header {
+      background: #334155;
+      padding: 0.5rem 1rem;
+      border-bottom: 1px solid #475569;
+    }
+    
+    .snippet-label {
+      color: #94a3b8;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    
+    .html-snippet pre {
+      margin: 0;
+      padding: 1rem;
+      overflow-x: auto;
+    }
+    
+    .html-snippet code {
+      display: block;
+      color: #e2e8f0;
+      font-family: 'Courier New', Consolas, Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-all;
     }
     
     .footer {

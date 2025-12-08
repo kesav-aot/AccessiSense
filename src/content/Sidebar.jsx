@@ -160,10 +160,13 @@ const Sidebar = () => {
 
     useEffect(() => {
         const messageListener = (request, sender, sendResponse) => {
+            console.log('Sidebar received message:', request.action);
             if (request.action === 'toggle_sidebar') {
                 setIsVisible(true);
                 setIsOpen(true);
                 handleScan();
+                sendResponse({ success: true });
+                return true;
             } else if (request.action === 'run_scan') {
                 // Run scan and return results without showing UI
                 runScan({ levels: wcagLevels, version: wcagVersion, includeBestPractices }).then(violations => {
@@ -171,8 +174,10 @@ const Sidebar = () => {
                 });
                 return true; // Keep message channel open for async response
             }
+            return false;
         };
         chrome.runtime.onMessage.addListener(messageListener);
+        console.log('Sidebar message listener registered');
         return () => chrome.runtime.onMessage.removeListener(messageListener);
     }, [wcagLevels, wcagVersion, includeBestPractices]);
 
@@ -192,14 +197,35 @@ const Sidebar = () => {
         const element = document.querySelector(node.target[0]);
         const html = element ? element.outerHTML : '<!-- Element not found -->';
 
-        chrome.runtime.sendMessage({
-            action: 'analyze_issue',
-            issue,
-            html
-        }, (response) => {
-            setAiResponse(response);
+        try {
+            chrome.runtime.sendMessage({
+                action: 'analyze_issue',
+                issue,
+                html
+            }, (response) => {
+                // Check for Chrome runtime errors
+                if (chrome.runtime.lastError) {
+                    console.error('Chrome runtime error:', chrome.runtime.lastError);
+                    setAiResponse({ error: 'Connection to AI service failed. Please check your API keys in the extension popup.' });
+                    setAiLoading(false);
+                    return;
+                }
+
+                // Handle undefined or null response
+                if (!response) {
+                    setAiResponse({ error: 'No response from AI service. Please check your API keys and try again.' });
+                    setAiLoading(false);
+                    return;
+                }
+
+                setAiResponse(response);
+                setAiLoading(false);
+            });
+        } catch (error) {
+            console.error('Failed to send message:', error);
+            setAiResponse({ error: 'Failed to connect to AI service. Please refresh the page and try again.' });
             setAiLoading(false);
-        });
+        }
     };
 
     const handleGenerateAltText = async (issue) => {
@@ -222,6 +248,17 @@ const Sidebar = () => {
                         action: 'generate_alt_text',
                         imageBase64: base64data
                     }, (response) => {
+                        if (chrome.runtime.lastError) {
+                            console.error('Chrome runtime error:', chrome.runtime.lastError);
+                            setAiResponse({ error: 'Connection to AI service failed. Please check your API keys.' });
+                            setAiLoading(false);
+                            return;
+                        }
+                        if (!response) {
+                            setAiResponse({ error: 'No response from AI service. Please check your API keys.' });
+                            setAiLoading(false);
+                            return;
+                        }
                         setAiResponse(response);
                         setAiLoading(false);
                     });
@@ -299,8 +336,8 @@ const Sidebar = () => {
     // Always show FAB when extension is active
     const renderFAB = () => (
         <div
-            className="fixed bottom-6 right-6 z-[100000] flex items-center gap-3 group pointer-events-auto"
-            style={{ position: 'fixed', bottom: '24px', right: '24px', zIndex: 2147483647, display: 'flex', alignItems: 'center', gap: '12px' }}
+            className="fixed top-6 right-6 z-[100000] flex items-center gap-3 group pointer-events-auto"
+            style={{ position: 'fixed', top: '24px', right: '24px', zIndex: 2147483647, display: 'flex', alignItems: 'center', gap: '12px' }}
         >
             <span className="bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none">
                 {isOpen ? 'Close Sidebar' : 'Open AccessiSense'}
@@ -707,7 +744,10 @@ const Sidebar = () => {
                                 {filteredIssues.map((issue, idx) => (
                                     <div
                                         key={`${issue.id}-${idx}`}
-                                        className="group p-4 bg-white border border-slate-100 rounded-xl shadow-sm hover:shadow-md hover:border-blue-100 transition-all duration-200"
+                                        className="group p-4 bg-white border border-slate-100 rounded-xl shadow-sm hover:shadow-lg hover:border-blue-200 hover:bg-gradient-to-r hover:from-white hover:to-blue-50/50 transition-all duration-300 cursor-default"
+                                        style={{
+                                            animation: `slideUp 0.3s ease-out ${idx * 0.05}s both`
+                                        }}
                                     >
                                         <div className="flex justify-between items-start mb-3">
                                             <div className="flex gap-2 flex-wrap">
@@ -715,7 +755,7 @@ const Sidebar = () => {
                                                     issue.impact === 'serious' ? 'bg-orange-50 text-orange-600 border border-orange-100' :
                                                         'bg-yellow-50 text-yellow-600 border border-yellow-100'
                                                     }`}>
-                                                    {issue.impact}
+                                                    {issue.impact === 'critical' ? '🔴' : issue.impact === 'serious' ? '🟠' : '🟡'} {issue.impact}
                                                 </span>
                                                 {issue.wcagLevel && (
                                                     <span
@@ -737,22 +777,27 @@ const Sidebar = () => {
                                             </div>
                                             <span className="text-xs font-mono text-slate-400 group-hover:text-blue-500 transition-colors">{issue.id}</span>
                                         </div>
-                                        <p className="text-sm font-semibold text-slate-800 mb-2 leading-relaxed">{issue.help}</p>
-                                        <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-50">
-                                            <span className="text-xs text-slate-400 font-medium">{issue.nodes.length} occurrences</span>
+                                        <p className="text-sm font-semibold text-slate-800 mb-2 leading-relaxed group-hover:text-slate-900">{issue.help}</p>
+                                        <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 group-hover:border-blue-100">
+                                            <span className="text-xs text-slate-400 font-medium flex items-center gap-1">
+                                                <span className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-[10px] font-bold text-slate-600">{issue.nodes.length}</span>
+                                                occurrences
+                                            </span>
                                             <div className="flex gap-2">
                                                 <button
                                                     onClick={() => handleExplain(issue)}
-                                                    className="text-xs bg-blue-50 text-blue-600 px-3 py-1.5 rounded-lg hover:bg-blue-100 font-semibold transition-colors flex items-center gap-1"
+                                                    className="text-xs bg-gradient-to-r from-blue-500 to-indigo-500 text-white px-3 py-1.5 rounded-lg hover:from-blue-600 hover:to-indigo-600 font-semibold transition-all flex items-center gap-1.5 shadow-sm hover:shadow-md hover:shadow-blue-200"
                                                 >
+                                                    <Sparkles size={12} />
                                                     <span>Fix with AI</span>
                                                 </button>
                                                 {issue.id === 'image-alt' && (
                                                     <button
                                                         onClick={() => handleGenerateAltText(issue)}
-                                                        className="text-xs bg-purple-50 text-purple-600 px-3 py-1.5 rounded-lg hover:bg-purple-100 font-semibold transition-colors flex items-center gap-1"
+                                                        className="text-xs bg-gradient-to-r from-purple-500 to-pink-500 text-white px-3 py-1.5 rounded-lg hover:from-purple-600 hover:to-pink-600 font-semibold transition-all flex items-center gap-1.5 shadow-sm hover:shadow-md hover:shadow-purple-200"
                                                     >
-                                                        <span>Gen Alt Text</span>
+                                                        <Wand2 size={12} />
+                                                        <span>Gen Alt</span>
                                                     </button>
                                                 )}
                                             </div>
@@ -763,103 +808,352 @@ const Sidebar = () => {
                         )}
                     </div>
 
-                    {/* Modal for AI Response */}
-                    {selectedIssue && (
-                        <div className="fixed inset-0 bg-slate-900/20 backdrop-blur-sm flex items-center justify-center z-[100001] p-4">
-                            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto relative border border-white/20">
-                                <div className="sticky top-0 bg-white/80 backdrop-blur-md p-4 border-b border-slate-100 flex justify-between items-center z-10">
-                                    <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                                        <span className="bg-blue-100 p-1.5 rounded-lg text-blue-600"><RefreshCw size={16} /></span>
-                                        AI Analysis
-                                    </h3>
-                                    <button
-                                        onClick={() => setSelectedIssue(null)}
-                                        className="p-2 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
-                                    >
-                                        <X size={20} />
-                                    </button>
-                                </div>
 
-                                <div className="p-6">
-                                    {aiLoading ? (
-                                        <div className="flex flex-col items-center justify-center py-12 space-y-4">
-                                            <div className="relative">
-                                                <div className="w-12 h-12 rounded-full border-4 border-blue-100 border-t-blue-600 animate-spin"></div>
-                                                <div className="absolute inset-0 flex items-center justify-center">
-                                                    <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse"></div>
-                                                </div>
-                                            </div>
-                                            <span className="text-slate-500 font-medium animate-pulse">Generating insights...</span>
-                                        </div>
-                                    ) : aiResponse ? (
-                                        <div className="space-y-6">
-                                            {aiResponse.explanation && (
-                                                <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
-                                                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Explanation</h4>
-                                                    <p className="text-sm text-slate-700 leading-relaxed">{aiResponse.explanation}</p>
-                                                </div>
-                                            )}
-                                            {aiResponse.fix && (
-                                                <div>
-                                                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Suggested Fix</h4>
-                                                    <div className="relative group">
-                                                        <pre className="bg-slate-900 text-slate-50 p-4 rounded-xl text-xs font-mono overflow-x-auto shadow-inner border border-slate-800">
-                                                            {aiResponse.fix}
-                                                        </pre>
-                                                        <button
-                                                            onClick={() => navigator.clipboard.writeText(aiResponse.fix)}
-                                                            className="absolute top-2 right-2 p-1.5 bg-white/10 text-white rounded hover:bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity"
-                                                            title="Copy Code"
-                                                        >
-                                                            <FileText size={14} />
-                                                        </button>
-                                                    </div>
-                                                    {aiResponse.remediation && (
-                                                        <button
-                                                            onClick={() => applyRemediation(aiResponse.remediation, selectedIssue)}
-                                                            className="mt-3 w-full py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg font-bold text-xs shadow-md hover:shadow-lg hover:from-blue-700 hover:to-indigo-700 transition-all flex items-center justify-center gap-2"
-                                                        >
-                                                            <Wand2 size={14} />
-                                                            Auto-Fix Issue
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {aiResponse.options && (
-                                                <div>
-                                                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Suggested Alt Text</h4>
-                                                    <div className="space-y-2">
-                                                        {aiResponse.options.map((opt, i) => (
-                                                            <div key={i} className="flex items-center gap-2">
-                                                                <div className="flex-1 flex items-start gap-3 p-3 bg-purple-50 border border-purple-100 rounded-lg hover:bg-purple-100 transition-colors cursor-pointer group" onClick={() => navigator.clipboard.writeText(opt)}>
-                                                                    <span className="bg-purple-200 text-purple-700 w-5 h-5 flex items-center justify-center rounded-full text-xs font-bold flex-shrink-0 mt-0.5">{i + 1}</span>
-                                                                    <p className="text-sm text-purple-900 leading-relaxed">{opt}</p>
-                                                                </div>
-                                                                <button
-                                                                    onClick={() => applyAltText(opt, selectedIssue)}
-                                                                    className="p-3 bg-purple-100 text-purple-700 rounded-lg hover:bg-purple-200 transition-colors"
-                                                                    title="Apply this Alt Text"
-                                                                >
-                                                                    <Wand2 size={16} />
-                                                                </button>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                    <p className="text-xs text-center text-slate-400 mt-2">Click an option to copy</p>
-                                                </div>
-                                            )}
-                                            {aiResponse.error && (
-                                                <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-xl text-red-700">
-                                                    <AlertCircle size={20} className="flex-shrink-0 mt-0.5" />
-                                                    <p className="text-sm font-medium">{aiResponse.error}</p>
-                                                </div>
-                                            )}
-                                        </div>
-                                    ) : null}
-                                </div>
-                            </div>
+                </div>
+            )}
+
+            {/* AI Modal - Positioned outside sidebar for proper viewport centering */}
+            {selectedIssue && (
+                <div
+                    className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
+                    style={{
+                        position: 'fixed',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        zIndex: 2147483647,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '16px',
+                        backgroundColor: 'rgba(15, 23, 42, 0.6)',
+                        backdropFilter: 'blur(8px)',
+                        animation: 'fadeIn 0.2s ease-out',
+                        pointerEvents: 'auto'
+                    }}
+                    onClick={(e) => e.target === e.currentTarget && setSelectedIssue(null)}
+                >
+                    <div
+                        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-hidden relative animate-slideUp"
+                        style={{
+                            maxWidth: '32rem',
+                            maxHeight: '85vh',
+                            width: '100%',
+                            backgroundColor: 'white',
+                            borderRadius: '16px',
+                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
+                            overflow: 'hidden',
+                            animation: 'slideUp 0.3s ease-out',
+                            pointerEvents: 'auto',
+                            display: 'flex',
+                            flexDirection: 'column'
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        {/* Modal Header */}
+                        <div
+                            className="sticky top-0 bg-gradient-to-r from-blue-600 to-indigo-600 p-4 flex justify-between items-center"
+                            style={{
+                                background: 'linear-gradient(to right, #2563eb, #4f46e5)',
+                                padding: '16px 20px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center'
+                            }}
+                        >
+                            <h3
+                                className="text-lg font-bold text-white flex items-center gap-2"
+                                style={{ color: 'white', fontWeight: 700, fontSize: '1.125rem', display: 'flex', alignItems: 'center', gap: '8px' }}
+                            >
+                                <span
+                                    style={{
+                                        backgroundColor: 'rgba(255,255,255,0.2)',
+                                        padding: '6px',
+                                        borderRadius: '8px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center'
+                                    }}
+                                >
+                                    <Sparkles size={18} />
+                                </span>
+                                AI Analysis
+                            </h3>
+                            <button
+                                onClick={() => setSelectedIssue(null)}
+                                style={{
+                                    padding: '8px',
+                                    borderRadius: '50%',
+                                    backgroundColor: 'rgba(255,255,255,0.1)',
+                                    color: 'white',
+                                    border: 'none',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    transition: 'background-color 0.2s'
+                                }}
+                                onMouseOver={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.2)'}
+                                onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
+                            >
+                                <X size={20} />
+                            </button>
                         </div>
-                    )}
+
+                        {/* Issue Context */}
+                        <div
+                            style={{
+                                padding: '12px 20px',
+                                backgroundColor: '#f8fafc',
+                                borderBottom: '1px solid #e2e8f0'
+                            }}
+                        >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span
+                                    style={{
+                                        fontSize: '0.65rem',
+                                        fontWeight: 700,
+                                        textTransform: 'uppercase',
+                                        padding: '4px 8px',
+                                        borderRadius: '4px',
+                                        backgroundColor: selectedIssue.impact === 'critical' ? '#fef2f2' :
+                                            selectedIssue.impact === 'serious' ? '#fff7ed' : '#fefce8',
+                                        color: selectedIssue.impact === 'critical' ? '#dc2626' :
+                                            selectedIssue.impact === 'serious' ? '#ea580c' : '#ca8a04',
+                                        border: `1px solid ${selectedIssue.impact === 'critical' ? '#fecaca' :
+                                            selectedIssue.impact === 'serious' ? '#fed7aa' : '#fef08a'}`
+                                    }}
+                                >
+                                    {selectedIssue.impact}
+                                </span>
+                                <span style={{ fontSize: '0.75rem', color: '#64748b', fontFamily: 'monospace' }}>
+                                    {selectedIssue.id}
+                                </span>
+                            </div>
+                            <p style={{ fontSize: '0.875rem', color: '#334155', marginTop: '8px', fontWeight: 500 }}>
+                                {selectedIssue.help}
+                            </p>
+                        </div>
+
+                        {/* Modal Content - Scrollable Area */}
+                        <div style={{
+                            flex: 1,
+                            padding: '20px',
+                            overflowY: 'auto',
+                            overflowX: 'hidden',
+                            WebkitOverflowScrolling: 'touch'
+                        }}>
+                            {aiLoading ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '48px 0', gap: '16px' }}>
+                                    <div style={{ position: 'relative' }}>
+                                        <div style={{
+                                            width: '48px',
+                                            height: '48px',
+                                            borderRadius: '50%',
+                                            border: '4px solid #e0e7ff',
+                                            borderTopColor: '#4f46e5',
+                                            animation: 'spin 1s linear infinite'
+                                        }}></div>
+                                    </div>
+                                    <span style={{ color: '#64748b', fontWeight: 500, animation: 'pulse 2s ease-in-out infinite' }}>
+                                        Analyzing with AI...
+                                    </span>
+                                </div>
+                            ) : aiResponse ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                                    {aiResponse.explanation && (
+                                        <div style={{
+                                            backgroundColor: '#f0f9ff',
+                                            padding: '16px',
+                                            borderRadius: '12px',
+                                            border: '1px solid #bae6fd'
+                                        }}>
+                                            <h4 style={{
+                                                fontSize: '0.7rem',
+                                                fontWeight: 700,
+                                                color: '#0369a1',
+                                                textTransform: 'uppercase',
+                                                letterSpacing: '0.05em',
+                                                marginBottom: '8px'
+                                            }}>
+                                                💡 Explanation
+                                            </h4>
+                                            <p style={{ fontSize: '0.875rem', color: '#0c4a6e', lineHeight: 1.6 }}>
+                                                {aiResponse.explanation}
+                                            </p>
+                                        </div>
+                                    )}
+                                    {aiResponse.fix && (
+                                        <div>
+                                            <h4 style={{
+                                                fontSize: '0.7rem',
+                                                fontWeight: 700,
+                                                color: '#047857',
+                                                textTransform: 'uppercase',
+                                                letterSpacing: '0.05em',
+                                                marginBottom: '8px'
+                                            }}>
+                                                🔧 Suggested Fix
+                                            </h4>
+                                            <div style={{ position: 'relative' }}>
+                                                <pre style={{
+                                                    backgroundColor: '#1e293b',
+                                                    color: '#e2e8f0',
+                                                    padding: '16px',
+                                                    borderRadius: '12px',
+                                                    fontSize: '0.8rem',
+                                                    fontFamily: 'Consolas, Monaco, monospace',
+                                                    overflowX: 'auto',
+                                                    border: '1px solid #334155',
+                                                    whiteSpace: 'pre-wrap',
+                                                    wordBreak: 'break-word'
+                                                }}>
+                                                    {aiResponse.fix}
+                                                </pre>
+                                                <button
+                                                    onClick={() => navigator.clipboard.writeText(aiResponse.fix)}
+                                                    style={{
+                                                        position: 'absolute',
+                                                        top: '8px',
+                                                        right: '8px',
+                                                        padding: '6px',
+                                                        backgroundColor: 'rgba(255,255,255,0.1)',
+                                                        color: '#94a3b8',
+                                                        border: 'none',
+                                                        borderRadius: '6px',
+                                                        cursor: 'pointer'
+                                                    }}
+                                                    title="Copy Code"
+                                                >
+                                                    <FileText size={14} />
+                                                </button>
+                                            </div>
+                                            {aiResponse.remediation && (
+                                                <button
+                                                    onClick={() => applyRemediation(aiResponse.remediation, selectedIssue)}
+                                                    style={{
+                                                        marginTop: '12px',
+                                                        width: '100%',
+                                                        padding: '12px',
+                                                        background: 'linear-gradient(to right, #059669, #10b981)',
+                                                        color: 'white',
+                                                        border: 'none',
+                                                        borderRadius: '10px',
+                                                        fontWeight: 700,
+                                                        fontSize: '0.875rem',
+                                                        cursor: 'pointer',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: '8px',
+                                                        boxShadow: '0 4px 14px rgba(16, 185, 129, 0.3)'
+                                                    }}
+                                                >
+                                                    <Wand2 size={16} />
+                                                    Apply Auto-Fix
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
+                                    {aiResponse.options && (
+                                        <div>
+                                            <h4 style={{
+                                                fontSize: '0.7rem',
+                                                fontWeight: 700,
+                                                color: '#7c3aed',
+                                                textTransform: 'uppercase',
+                                                letterSpacing: '0.05em',
+                                                marginBottom: '8px'
+                                            }}>
+                                                🖼️ Suggested Alt Text Options
+                                            </h4>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                                {aiResponse.options.map((opt, i) => (
+                                                    <div
+                                                        key={i}
+                                                        style={{
+                                                            display: 'flex',
+                                                            alignItems: 'stretch',
+                                                            gap: '8px'
+                                                        }}
+                                                    >
+                                                        <div
+                                                            onClick={() => navigator.clipboard.writeText(opt)}
+                                                            style={{
+                                                                flex: 1,
+                                                                display: 'flex',
+                                                                alignItems: 'flex-start',
+                                                                gap: '12px',
+                                                                padding: '12px',
+                                                                backgroundColor: '#faf5ff',
+                                                                border: '1px solid #e9d5ff',
+                                                                borderRadius: '10px',
+                                                                cursor: 'pointer',
+                                                                transition: 'all 0.2s'
+                                                            }}
+                                                        >
+                                                            <span style={{
+                                                                backgroundColor: '#c4b5fd',
+                                                                color: '#5b21b6',
+                                                                width: '24px',
+                                                                height: '24px',
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                justifyContent: 'center',
+                                                                borderRadius: '50%',
+                                                                fontSize: '0.75rem',
+                                                                fontWeight: 700,
+                                                                flexShrink: 0
+                                                            }}>
+                                                                {i + 1}
+                                                            </span>
+                                                            <p style={{ fontSize: '0.875rem', color: '#581c87', lineHeight: 1.5 }}>{opt}</p>
+                                                        </div>
+                                                        <button
+                                                            onClick={() => applyAltText(opt, selectedIssue)}
+                                                            style={{
+                                                                padding: '12px',
+                                                                backgroundColor: '#7c3aed',
+                                                                color: 'white',
+                                                                border: 'none',
+                                                                borderRadius: '10px',
+                                                                cursor: 'pointer',
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                justifyContent: 'center'
+                                                            }}
+                                                            title="Apply this Alt Text"
+                                                        >
+                                                            <Wand2 size={16} />
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            <p style={{ fontSize: '0.75rem', textAlign: 'center', color: '#94a3b8', marginTop: '8px' }}>
+                                                Click an option to copy, or use the wand button to apply
+                                            </p>
+                                        </div>
+                                    )}
+                                    {aiResponse.error && (
+                                        <div style={{
+                                            display: 'flex',
+                                            alignItems: 'flex-start',
+                                            gap: '12px',
+                                            padding: '16px',
+                                            backgroundColor: '#fef2f2',
+                                            border: '1px solid #fecaca',
+                                            borderRadius: '12px',
+                                            color: '#dc2626'
+                                        }}>
+                                            <AlertCircle size={20} style={{ flexShrink: 0, marginTop: '2px' }} />
+                                            <p style={{ fontSize: '0.875rem', fontWeight: 500 }}>{aiResponse.error}</p>
+                                        </div>
+                                    )}
+                                </div>
+                            ) : null}
+                        </div>
+                    </div>
                 </div>
             )}
         </>
