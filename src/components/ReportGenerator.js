@@ -974,3 +974,50 @@ export const exportJson = (issues, keyboardResults = null, aiInsights = null) =>
     alert('Failed to export data. Please try again.');
   }
 };
+
+export const exportCSV = (issues) => {
+  if (!issues || issues.length === 0) return;
+
+  // Define CSV headers
+  const headers = [
+    'Issue ID',
+    'Impact',
+    'Title',
+    'Description',
+    'WCAG Level',
+    'WCAG Criteria',
+    'Element Selector',
+    'HTML Snippet'
+  ];
+
+  // Convert issues to CSV rows
+  const rows = issues.flatMap(issue =>
+    issue.nodes.map(node => {
+      const selector = Array.isArray(node.target) ? node.target.join(' > ') : node.target;
+      const html = node.html ? node.html.replace(/"/g, '""').replace(/\n/g, ' ') : '';
+
+      return [
+        `"${issue.id}"`,
+        `"${issue.impact}"`,
+        `"${issue.help.replace(/"/g, '""')}"`,
+        `"${(issue.description || '').replace(/"/g, '""')}"`,
+        `"${issue.wcagLevel || ''}"`,
+        `"${issue.tags.filter(t => t.startsWith('wcag')).join(', ')}"`,
+        `"${selector.replace(/"/g, '""')}"`,
+        `"${html}"`
+      ].join(',');
+    })
+  );
+
+  const csvContent = [headers.join(','), ...rows].join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `accessisense-issues-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};

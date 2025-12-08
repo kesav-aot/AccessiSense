@@ -250,3 +250,60 @@ export function groupIssuesByLevel(issues) {
 
     return grouped;
 }
+
+// Issue Categories for UI Grouping
+export const ISSUE_CATEGORIES = {
+    'cat.text-alternatives': { name: 'Text Alternatives', icon: 'Image' },
+    'cat.time-and-media': { name: 'Time & Media', icon: 'Video' },
+    'cat.structure': { name: 'Structure', icon: 'Layout' },
+    'cat.semantics': { name: 'Semantics', icon: 'Tag' },
+    'cat.keyboard': { name: 'Keyboard', icon: 'Keyboard' },
+    'cat.aria': { name: 'ARIA', icon: 'Code' },
+    'cat.color': { name: 'Color & Contrast', icon: 'Palette' },
+    'cat.forms': { name: 'Forms', icon: 'FormInput' },
+    'cat.language': { name: 'Language', icon: 'Languages' },
+    'cat.name-role-value': { name: 'Name, Role, Value', icon: 'Fingerprint' },
+    'cat.parsing': { name: 'Parsing', icon: 'FileCode' },
+    'cat.sensory-and-visual-cues': { name: 'Sensory & Visual', icon: 'Eye' },
+    'cat.tables': { name: 'Tables', icon: 'Table' },
+    'best-practice': { name: 'Best Practices', icon: 'Star' },
+    'other': { name: 'Other', icon: 'HelpCircle' }
+};
+
+/**
+ * Group issues by Category
+ * @param {Array} issues - Array of axe-core violations
+ * @returns {Object} Issues grouped by category
+ */
+export function groupIssuesByCategory(issues) {
+    const grouped = {};
+
+    issues.forEach(issue => {
+        // Find the first matching category tag
+        let categoryKey = 'other';
+        if (issue.tags) {
+            for (const tag of issue.tags) {
+                if (ISSUE_CATEGORIES[tag]) {
+                    categoryKey = tag;
+                    break;
+                }
+            }
+            // Fallback for best practices if no specific category found
+            if (categoryKey === 'other' && issue.tags.includes('best-practice')) {
+                categoryKey = 'best-practice';
+            }
+        }
+
+        if (!grouped[categoryKey]) {
+            grouped[categoryKey] = {
+                ...ISSUE_CATEGORIES[categoryKey],
+                id: categoryKey,
+                issues: []
+            };
+        }
+        grouped[categoryKey].issues.push(issue);
+    });
+
+    // Sort categories by name
+    return Object.values(grouped).sort((a, b) => a.name.localeCompare(b.name));
+}

@@ -42,6 +42,25 @@
 ### Exporting Reports
 -   **HTML Report**: Click the "File" icon to download a formatted report suitable for sharing with stakeholders.
 -   **JSON Data**: Click the "Download" icon to get raw data for developers.
+-   **CSV Data**: Click the "List" icon to download a spreadsheet-compatible CSV file.
+
+### Vision Simulator
+1.  Click the "Simulate" tab in the sidebar.
+2.  Select a condition (e.g., Protanopia, Blurred Vision) to simulate how users with visual impairments see the page.
+3.  Click "Reset View" to return to normal.
+
+### Scan History
+1.  Click the "History" tab in the sidebar.
+2.  View a list of your recent scans, including date and issue counts.
+3.  Click "Clear" to remove all history.
+
+#### Report Details Include:
+Each issue occurrence in the report now includes:
+-   **Element Badges**: Tag name, ID (if present), and class names displayed as visual badges
+-   **Key Attributes**: Accessibility-related attributes like `role`, `aria-*`, `alt`, `title`, `href`, etc.
+-   **HTML Source**: The actual HTML snippet of the affected element in a styled code block
+-   **CSS Selector**: The full CSS path to locate the element
+-   **Issue Details**: Specific failure information from the accessibility check
 
 ---
 
@@ -123,3 +142,64 @@ src/
 ├── sidepanel/       # Sidepanel (optional entry)
 └── utils/           # Helpers (WCAG config)
 ```
+
+---
+
+## 4. Troubleshooting
+
+### "Failed to launch sidebar: Receiving end does not exist"
+
+This error occurs when the popup attempts to send a message to the content script, but the content script is not loaded on the current tab.
+
+#### Root Cause
+The `toggle_sidebar` message is sent from the popup (`src/popup/Popup.jsx`) to the content script (`src/content/index.jsx`). If the content script hasn't been injected (e.g., the page was opened before the extension was installed/reloaded), the message fails.
+
+#### Affected Files & Code
+
+| File | Element/Function | Description |
+| :--- | :--- | :--- |
+| [`src/popup/Popup.jsx`](file:///c:/Users/aotir/.gemini/antigravity/playground/primordial-plasma/src/popup/Popup.jsx#L103-L140) | `onClick` handler (Line 103-140) | Sends `toggle_sidebar` message. Now includes fallback injection. |
+| [`src/content/index.jsx`](file:///c:/Users/aotir/.gemini/antigravity/playground/primordial-plasma/src/content/index.jsx#L35-L47) | `chrome.runtime.onMessage.addListener` (Line 35-47) | Listens for the `toggle_sidebar` action. |
+| [`src/manifest.json`](file:///c:/Users/aotir/.gemini/antigravity/playground/primordial-plasma/src/manifest.json#L20-L29) | `content_scripts` (Line 20-29) | Declares the content script injection rules. |
+
+#### Key Classes & Elements
+
+-   **`#accessisense-root`**: The main container `<div>` injected into the page by `src/content/index.jsx`. This element hosts the Shadow DOM for the sidebar.
+-   **`.w-96`**: The Tailwind class defining the sidebar width (384px) in `Sidebar.jsx`.
+
+#### Solution Applied
+The popup now uses `chrome.scripting.executeScript` as a fallback to inject the content script programmatically if the initial message fails:
+
+```javascript
+// src/popup/Popup.jsx (Lines 121-139)
+} catch (error) {
+    console.log('Initial connection failed, attempting to inject script...', error);
+    try {
+        await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: ['src/content/index.jsx']
+        });
+        await new Promise(resolve => setTimeout(resolve, 500));
+        await chrome.tabs.sendMessage(tab.id, { action: 'toggle_sidebar' });
+        window.close();
+    } catch (injectionError) {
+        console.error('Failed to inject/launch sidebar:', injectionError);
+        setStatus('Please refresh the page and try again');
+    }
+}
+```
+
+#### If the Issue Persists
+1.  **Refresh the page**: This forces the content script to re-inject via the manifest rules.
+2.  **Reload the extension**: Go to `chrome://extensions`, find AccessiSense, and click "Reload".
+3.  **Check permissions**: Ensure the extension has `scripting` and `activeTab` permissions.
+
+---
+
+### AI Analysis Errors
+
+#### "Groq Error: context_length_exceeded"
+The HTML context sent to Groq was too large. **Fix**: HTML is now truncated to 1000 characters in `src/background/groqService.js`.
+
+#### "Cannot read properties of undefined (reading 'text')"
+The AI response was undefined or malformed. **Fix**: Added null checks before calling `.text()` in `src/background/aiService.js`.
