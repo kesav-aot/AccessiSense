@@ -82,22 +82,31 @@ export const getExplanationAndFix = async (issue, htmlContext) => {
     {
       "explanation": "Simple explanation...",
       "fix": "Corrected HTML snippet...",
-      "remediation": { ... } // or null if too complex
+      "remediation": { "type": "setAttribute", ... } // MUST include valid 'type'
     }
-  `;
+    
+    IMPORTANT: 'remediation.type' is REQUIRED if remediation is provided.`;
 
     try {
         const text = await callGroqAPI(prompt);
         try {
             const jsonStr = extractJSON(text.replace(/```json/g, '').replace(/```/g, '').trim());
-            return JSON.parse(jsonStr);
+            const parsed = JSON.parse(jsonStr);
+
+            // Validate remediation object
+            if (parsed.remediation && !['setAttribute', 'removeAttribute', 'setText', 'replaceElement'].includes(parsed.remediation.type)) {
+                console.warn('Invalid remediation type from Groq:', parsed.remediation.type);
+                parsed.remediation = null;
+            }
+
+            return parsed;
         } catch (e) {
             console.warn('Groq JSON parse error:', e, 'Raw text:', text);
-            return { explanation: text, fix: '' };
+            return { explanation: text, fix: '', remediation: null };
         }
     } catch (error) {
         console.error('Groq Error:', error);
-        return { error: 'Failed to generate fix with Groq.' };
+        return { error: 'Failed to generate fix with Groq. Please check your API Key.' };
     }
 };
 

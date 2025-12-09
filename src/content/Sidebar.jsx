@@ -124,11 +124,18 @@ const Sidebar = () => {
     };
 
     const handleResize = (width, height) => {
-        chrome.runtime.sendMessage({
-            action: 'resize_window',
-            width,
-            height
-        });
+        try {
+            if (chrome.runtime?.id) {
+                chrome.runtime.sendMessage({
+                    action: 'resize_window',
+                    width,
+                    height
+                });
+            }
+        } catch (e) {
+            // Extension context invalidated - ignore
+            console.debug('Extension context invalidated during resize');
+        }
     };
 
     const handleScan = async () => {
