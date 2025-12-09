@@ -6,13 +6,14 @@ import { Settings, Check, Shield, Globe, Plus, X } from 'lucide-react';
 const Popup = () => {
     const [apiKey, setApiKey] = useState('');
     const [groqApiKey, setGroqApiKey] = useState('');
+    const [groqModel, setGroqModel] = useState('llama-3.3-70b-versatile');
     const [aiProvider, setAiProvider] = useState('auto');
     const [status, setStatus] = useState('');
     const [urls, setUrls] = useState(['']);
     const [scanning, setScanning] = useState(false);
 
     useEffect(() => {
-        chrome.storage.local.get(['geminiApiKey', 'groqApiKey', 'aiProvider'], (result) => {
+        chrome.storage.local.get(['geminiApiKey', 'groqApiKey', 'aiProvider', 'groqModel'], (result) => {
             if (result.geminiApiKey) {
                 setApiKey(result.geminiApiKey);
             }
@@ -21,6 +22,9 @@ const Popup = () => {
             }
             if (result.aiProvider) {
                 setAiProvider(result.aiProvider);
+            }
+            if (result.groqModel) {
+                setGroqModel(result.groqModel);
             }
         });
     }, []);
@@ -35,8 +39,11 @@ const Popup = () => {
                         // Save AI provider preference
                         chrome.runtime.sendMessage({ action: 'set_ai_provider', provider: aiProvider }, (response3) => {
                             if (response3 && response3.success) {
-                                setStatus('Saved!');
-                                setTimeout(() => setStatus(''), 2000);
+                                // Save Groq Model directly to storage
+                                chrome.storage.local.set({ groqModel }, () => {
+                                    setStatus('Saved!');
+                                    setTimeout(() => setStatus(''), 2000);
+                                });
                             }
                         });
                     }
@@ -243,7 +250,7 @@ const Popup = () => {
                         <Settings size={14} className="text-purple-500" />
                         Groq API Key
                     </label>
-                    <div className="relative group">
+                    <div className="relative group mb-3">
                         <input
                             type="password"
                             value={groqApiKey}
@@ -252,6 +259,25 @@ const Popup = () => {
                             placeholder="Enter your Groq API Key"
                         />
                     </div>
+
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
+                        Groq Model
+                    </label>
+                    <div className="relative group mb-2">
+                        <select
+                            value={groqModel}
+                            onChange={(e) => setGroqModel(e.target.value)}
+                            className="w-full p-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-500/10 transition-all shadow-sm group-hover:border-purple-300 appearance-none"
+                        >
+                            <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Recommended)</option>
+                            <option value="moonshotai/kimi-k2-instruct-0905">Kimi k2 Instruct</option>
+                            <option value="qwen/qwen3-32b">Qwen3 32B</option>
+                        </select>
+                        <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+                            <Settings size={14} />
+                        </div>
+                    </div>
+
                     <p className="text-[10px] text-slate-400 mt-2 ml-1">
                         Keys are stored locally and never shared.
                     </p>

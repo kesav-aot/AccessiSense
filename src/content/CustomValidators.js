@@ -48,9 +48,13 @@ function getWCAGLevel(criteria) {
  */
 function getSelector(el) {
     if (!el || !el.tagName) return '';
-    if (el.id) return `#${el.id}`;
+    if (el.id) return `#${CSS.escape(el.id)}`;
     if (el.className && typeof el.className === 'string') {
-        const classes = el.className.split(' ').filter(c => c && !c.includes(':')).slice(0, 2).join('.');
+        const classes = el.className.split(' ')
+            .filter(c => c && !c.includes(':'))
+            .map(c => CSS.escape(c))
+            .slice(0, 2)
+            .join('.');
         if (classes) return `${el.tagName.toLowerCase()}.${classes}`;
     }
 
@@ -156,11 +160,11 @@ export function validateHeadingStructure() {
         if (current.level > previous.level + 1) {
             issues.push(createIssue(
                 'skipped-heading-level',
-                `Heading level skipped from H${previous.level} to H${current.level}`,
+                'Heading level skipped',
                 'moderate',
                 [current.element],
                 ['1.3.1'],
-                `Heading levels should not be skipped. Found H${current.level} after H${previous.level}`
+                `Heading level skipped from H${previous.level} to H${current.level}`
             ));
         }
     }
@@ -213,11 +217,11 @@ export function validateLinkText() {
         if (genericPhrases.includes(accessibleText.toLowerCase())) {
             issues.push(createIssue(
                 'generic-link-text',
-                `Link has generic text: "${accessibleText}"`,
+                'Link has generic text',
                 'moderate',
                 [link],
                 ['2.4.4', '2.4.9'],
-                'Link text should describe the destination or purpose'
+                `Link text "${accessibleText}" does not describe the destination or purpose`
             ));
         }
 
@@ -225,11 +229,11 @@ export function validateLinkText() {
         if (accessibleText.length < 3 && !link.querySelector('img, svg')) {
             issues.push(createIssue(
                 'short-link-text',
-                `Link text is too short: "${accessibleText}"`,
+                'Link text is too short',
                 'moderate',
                 [link],
                 ['2.4.4'],
-                'Link text should be descriptive enough to understand purpose'
+                `Link text "${accessibleText}" is too short to understand purpose`
             ));
         }
 
@@ -489,20 +493,20 @@ export function validateTouchTargets() {
         if (width < 24 || height < 24) {
             issues.push(createIssue(
                 'touch-target-too-small',
-                `Interactive element is only ${Math.round(width)}x${Math.round(height)}px (minimum 44x44px recommended)`,
+                'Interactive element size is below recommended minimum',
                 'moderate',
                 [el],
                 ['2.5.5', '2.5.8'],
-                'Touch targets should be at least 44x44 pixels'
+                `Element is only ${Math.round(width)}x${Math.round(height)}px (minimum 44x44px recommended)`
             ));
         } else if (width < minSize || height < minSize) {
             issues.push(createIssue(
                 'touch-target-small',
-                `Interactive element is ${Math.round(width)}x${Math.round(height)}px (44x44px recommended)`,
+                'Interactive element size is small',
                 'minor',
                 [el],
                 ['2.5.8'],
-                'Consider increasing touch target size for better usability'
+                `Element is ${Math.round(width)}x${Math.round(height)}px (44x44px recommended)`
             ));
         }
     });
@@ -885,5 +889,18 @@ export function runAllCustomValidators() {
         console.warn('Focus appearance validation failed:', e);
     }
 
-    return allIssues;
+    // Deduplicate and group issues by ID
+    const groupedIssues = new Map();
+
+    allIssues.forEach(issue => {
+        if (groupedIssues.has(issue.id)) {
+            const existing = groupedIssues.get(issue.id);
+            // Merge nodes
+            existing.nodes = [...existing.nodes, ...issue.nodes];
+        } else {
+            groupedIssues.set(issue.id, issue);
+        }
+    });
+
+    return Array.from(groupedIssues.values());
 }
