@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { runScan } from './Scanner';
 import { highlightIssues, clearHighlights } from './Highlighter';
+import { captureNodeScreenshot } from './ScreenshotService';
 import { generateReport, exportJson, exportCSV } from '../components/ReportGenerator';
-import { AlertCircle, CheckCircle, RefreshCw, X, FileText, Download, Eye, EyeOff, Info, ChevronDown, ChevronUp, Keyboard, Sparkles, Wand2, Smartphone, Tablet, Monitor, Layout, List, ChevronRight, Clock, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle, RefreshCw, X, FileText, Download, Eye, EyeOff, Info, ChevronDown, ChevronUp, Keyboard, Sparkles, Wand2, Smartphone, Tablet, Monitor, Layout, List, ChevronRight, Clock, Trash2, Camera } from 'lucide-react';
 import {
     WCAG_LEVELS,
     WCAG_VERSIONS,
@@ -49,6 +50,7 @@ const Sidebar = () => {
     // View Mode & Grouping
     const [viewMode, setViewMode] = useState('issues'); // 'issues' | 'responsiveness' | 'history' | 'simulation'
     const [expandedCategories, setExpandedCategories] = useState({});
+    const [issueScreenshots, setIssueScreenshots] = useState({}); // Map of issueId -> base64 string
 
     // Simulation
     const [activeSimulation, setActiveSimulation] = useState(null);
@@ -368,6 +370,26 @@ const Sidebar = () => {
         } else {
             setAiResponse({ error: 'Target is not an image.' });
             setAiLoading(false);
+        }
+    };
+
+    const handleCaptureScreenshot = async (issue) => {
+        if (!issue || !issue.nodes || issue.nodes.length === 0) return;
+
+        const node = issue.nodes[0];
+        // Use the first target selector
+        const selector = node.target[0];
+
+        try {
+            const screenshotUrl = await captureNodeScreenshot(selector);
+            if (screenshotUrl) {
+                setIssueScreenshots(prev => ({
+                    ...prev,
+                    [issue.id]: screenshotUrl
+                }));
+            }
+        } catch (error) {
+            console.error('Failed to capture screenshot:', error);
         }
     };
 
@@ -904,7 +926,19 @@ const Sidebar = () => {
                                     </div>
                                     <div className="flex gap-2">
                                         <button
-                                            onClick={() => generateReport(issues, keyboardResults, aiInsights)}
+                                            onClick={() => {
+                                                // Merge screenshots into issues for the report
+                                                const issuesWithScreenshots = issues.map(issue => ({
+                                                    ...issue,
+                                                    nodes: issue.nodes.map((node, idx) => ({
+                                                        ...node,
+                                                        // If this is the first node and we have a screenshot for the issue, attach it
+                                                        // A more advanced implementation would capture screenshots for ALL nodes
+                                                        screenshot: idx === 0 ? issueScreenshots[issue.id] : null
+                                                    }))
+                                                }));
+                                                generateReport(issuesWithScreenshots, keyboardResults, aiInsights);
+                                            }}
                                             title="Export HTML Report"
                                             disabled={issues.length === 0 && !keyboardResults && !aiInsights}
                                             className="p-2.5 bg-white text-slate-600 rounded-lg shadow-sm border border-slate-100 hover:bg-slate-50 hover:text-blue-600 hover:border-blue-100 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -998,11 +1032,24 @@ const Sidebar = () => {
                                                                     <span className="text-[10px] font-mono text-slate-400">{issue.id}</span>
                                                                 </div>
                                                                 <p className="text-xs font-semibold text-slate-800 mb-2 leading-relaxed">{issue.help}</p>
+                                                                {issueScreenshots[issue.id] && (
+                                                                    <div className="mb-2 rounded-lg overflow-hidden border border-slate-200 shadow-sm">
+                                                                        <img src={issueScreenshots[issue.id]} alt="Issue screenshot" className="w-full h-auto object-cover max-h-32" />
+                                                                    </div>
+                                                                )}
                                                                 <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-50">
                                                                     <span className="text-[10px] text-slate-400 font-medium">
                                                                         {issue.nodes.length} occurrences
                                                                     </span>
                                                                     <div className="flex gap-2">
+                                                                        <button
+                                                                            onClick={() => handleCaptureScreenshot(issue)}
+                                                                            className="text-[10px] bg-slate-100 text-slate-600 px-2 py-1 rounded hover:bg-slate-200 font-bold transition-colors flex items-center gap-1"
+                                                                            title="Capture screenshot of issue"
+                                                                        >
+                                                                            <Camera size={10} />
+                                                                            Snap
+                                                                        </button>
                                                                         <button
                                                                             onClick={() => handleExplain(issue)}
                                                                             className="text-[10px] bg-blue-50 text-blue-600 px-2 py-1 rounded hover:bg-blue-100 font-bold transition-colors flex items-center gap-1"

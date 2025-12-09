@@ -129,6 +129,15 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
                 <code>${escapeHtml(targetStr)}</code>
               </div>
               ${htmlSnippetHtml}
+              ${node.screenshot ? `
+              <div class="occurrence-screenshot">
+                <div class="snippet-header">
+                  <span class="snippet-label">📸 Screenshot</span>
+                </div>
+                <div class="screenshot-container">
+                    <img src="${node.screenshot}" alt="Element Screenshot" loading="lazy" />
+                </div>
+              </div>` : ''}
               <div class="occurrence-details">
                 <strong>Issue Details:</strong>
                 <p>${escapeHtml(failureSummary)}</p>
@@ -760,6 +769,30 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
       line-height: 1.6;
       white-space: pre-wrap;
       word-break: break-all;
+    }
+
+    /* Screenshot Styles */
+    .occurrence-screenshot {
+      background: #f8fafc;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 1rem 0;
+      border: 1px solid #e2e8f0;
+    }
+    
+    .screenshot-container {
+      padding: 1rem;
+      display: flex;
+      justify-content: center;
+      background: repeating-conic-gradient(#f1f5f9 0% 25%, #fff 0% 50%) 50% / 20px 20px;
+    }
+    
+    .screenshot-container img {
+      max-width: 100%;
+      height: auto;
+      border: 2px solid #cbd5e1;
+      border-radius: 4px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
     }
     
     .footer {
