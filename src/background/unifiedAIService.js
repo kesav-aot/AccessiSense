@@ -1,9 +1,11 @@
 import * as geminiService from './aiService.js';
 import * as groqService from './groqService.js';
+import * as openRouterService from './openRouterService.js';
+import * as bytezService from './bytezService.js';
 
 // AI Provider state
-let currentProvider = 'auto'; // 'auto', 'gemini', 'groq'
-const VALID_PROVIDERS = ['auto', 'gemini', 'groq'];
+let currentProvider = 'auto'; // 'auto', 'gemini', 'groq', 'openrouter', 'bytez'
+const VALID_PROVIDERS = ['auto', 'gemini', 'groq', 'openrouter', 'bytez'];
 const STORAGE_KEY = 'aiProvider';
 
 /**
@@ -40,10 +42,12 @@ export const setAIProvider = (provider) => {
  * Universal AI call with automatic fallback
  * @param {Function} geminiFunc - Gemini service function
  * @param {Function} groqFunc - Groq service function
+ * @param {Function} openRouterFunc - OpenRouter service function
+ * @param {Function} bytezFunc - Bytez service function
  * @param {...*} args - Arguments to pass to the functions
  * @returns {Promise<Object>} Result or error object
  */
-const callWithFallback = async (geminiFunc, groqFunc, ...args) => {
+const callWithFallback = async (geminiFunc, groqFunc, openRouterFunc, bytezFunc, ...args) => {
     if (currentProvider === 'auto') {
         try {
             const result = await geminiFunc(...args);
@@ -83,6 +87,24 @@ const callWithFallback = async (geminiFunc, groqFunc, ...args) => {
         }
     }
 
+    if (currentProvider === 'openrouter') {
+        try {
+            return await openRouterFunc(...args);
+        } catch (error) {
+            console.error('OpenRouter error:', error);
+            return { error: 'OpenRouter service failed. Please check your API key.' };
+        }
+    }
+
+    if (currentProvider === 'bytez') {
+        try {
+            return await bytezFunc(...args);
+        } catch (error) {
+            console.error('Bytez error:', error);
+            return { error: 'Bytez service failed. Please check your API key.' };
+        }
+    }
+
     return { error: `Invalid AI provider: ${currentProvider}` };
 };
 
@@ -99,6 +121,8 @@ export const getExplanationAndFix = async (issue, htmlContext) => {
     return await callWithFallback(
         geminiService.getExplanationAndFix,
         groqService.getExplanationAndFix,
+        openRouterService.getExplanationAndFix,
+        bytezService.getExplanationAndFix,
         issue,
         htmlContext
     );
@@ -113,15 +137,14 @@ export const getAltTextSuggestion = async (imageBase64) => {
     if (!imageBase64) {
         return { error: 'Image data is required.' };
     }
-    if (currentProvider === 'groq') {
-        return { error: 'Groq does not support image analysis. Please use Gemini or Auto mode.' };
-    }
-    try {
-        return await geminiService.getAltTextSuggestion(imageBase64);
-    } catch (error) {
-        console.error('Alt text generation failed:', error);
-        return { error: 'Failed to generate alt text. Please try again.' };
-    }
+    // Attempt to use the configured provider(s)
+    return await callWithFallback(
+        geminiService.getAltTextSuggestion,
+        groqService.getAltTextSuggestion, // Will likely fail/return error as Groq has limited vision support currently
+        openRouterService.getAltTextSuggestion,
+        bytezService.getAltTextSuggestion,
+        imageBase64
+    );
 };
 
 /**
@@ -137,6 +160,8 @@ export const analyzePageAccessibility = async (violations, pageContext) => {
     return await callWithFallback(
         geminiService.analyzePageAccessibility,
         groqService.analyzePageAccessibility,
+        openRouterService.analyzePageAccessibility,
+        bytezService.analyzePageAccessibility,
         violations,
         pageContext
     );
@@ -154,6 +179,8 @@ export const detectPatterns = async (violations) => {
     return await callWithFallback(
         geminiService.detectPatterns,
         groqService.detectPatterns,
+        openRouterService.detectPatterns,
+        bytezService.detectPatterns,
         violations
     );
 };
@@ -170,6 +197,8 @@ export const prioritizeIssues = async (violations) => {
     return await callWithFallback(
         geminiService.prioritizeIssues,
         groqService.prioritizeIssues,
+        openRouterService.prioritizeIssues,
+        bytezService.prioritizeIssues,
         violations
     );
 };
@@ -199,6 +228,34 @@ export const initializeGroq = (apiKey) => {
         return false;
     }
     groqService.initializeGroq(apiKey);
+    return true;
+};
+
+/**
+ * Initialize OpenRouter API
+ * @param {string} apiKey - OpenRouter API key
+ * @returns {boolean} Success status
+ */
+export const initializeOpenRouter = (apiKey) => {
+    if (!apiKey || typeof apiKey !== 'string') {
+        console.error('Invalid OpenRouter API key provided.');
+        return false;
+    }
+    openRouterService.initializeOpenRouter(apiKey);
+    return true;
+};
+
+/**
+ * Initialize Bytez API
+ * @param {string} apiKey - Bytez API key
+ * @returns {boolean} Success status
+ */
+export const initializeBytez = (apiKey) => {
+    if (!apiKey || typeof apiKey !== 'string') {
+        console.error('Invalid Bytez API key provided.');
+        return false;
+    }
+    bytezService.initializeBytez(apiKey);
     return true;
 };
 
@@ -255,6 +312,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 return { error: 'API key is required.', success: false };
             }
             const success = initializeGroq(request.apiKey);
+            return { success };
+        },
+        set_openrouter_api_key: () => {
+            if (!request.apiKey) {
+                return { error: 'API key is required.', success: false };
+            }
+            const success = initializeOpenRouter(request.apiKey);
+            return { success };
+        },
+        set_bytez_api_key: () => {
+            if (!request.apiKey) {
+                return { error: 'API key is required.', success: false };
+            }
+            const success = initializeBytez(request.apiKey);
             return { success };
         },
         set_ai_provider: () => {

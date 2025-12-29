@@ -904,12 +904,22 @@ const Sidebar = () => {
                                                     </div>
                                                 </div>
 
-                                                <button
-                                                    onClick={() => setShowKeyboardResults(false)}
-                                                    className="w-full text-xs text-slate-500 hover:text-slate-700 underline mt-2"
-                                                >
-                                                    Close Results
-                                                </button>
+                                                <div className="flex gap-2 mt-3">
+                                                    <button
+                                                        onClick={handleKeyboardTest}
+                                                        disabled={keyboardLoading}
+                                                        className="flex-1 bg-blue-50 text-blue-600 border border-blue-100 py-1.5 px-3 rounded-lg text-xs font-bold hover:bg-blue-100 transition-all flex items-center justify-center gap-1.5"
+                                                    >
+                                                        <RefreshCw size={12} className={keyboardLoading ? "animate-spin" : ""} />
+                                                        Re-run Test
+                                                    </button>
+                                                    <button
+                                                        onClick={() => setShowKeyboardResults(false)}
+                                                        className="flex-1 bg-white border border-slate-200 text-slate-500 py-1.5 px-3 rounded-lg text-xs font-bold hover:bg-slate-50 hover:text-slate-700 transition-all"
+                                                    >
+                                                        Close
+                                                    </button>
+                                                </div>
                                             </>
                                         ) : null}
                                     </div>

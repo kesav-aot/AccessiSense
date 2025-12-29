@@ -6,49 +6,48 @@ import { Settings, Check, Shield, Globe, Plus, X } from 'lucide-react';
 const Popup = () => {
     const [apiKey, setApiKey] = useState('');
     const [groqApiKey, setGroqApiKey] = useState('');
+    const [openRouterApiKey, setOpenRouterApiKey] = useState('');
+    const [bytezApiKey, setBytezApiKey] = useState('');
     const [groqModel, setGroqModel] = useState('llama-3.3-70b-versatile');
+    const [openRouterModel, setOpenRouterModel] = useState('google/gemma-7b-it:free');
+    const [bytezModel, setBytezModel] = useState('openai/gpt-oss-120b');
     const [aiProvider, setAiProvider] = useState('auto');
     const [status, setStatus] = useState('');
     const [urls, setUrls] = useState(['']);
     const [scanning, setScanning] = useState(false);
 
     useEffect(() => {
-        chrome.storage.local.get(['geminiApiKey', 'groqApiKey', 'aiProvider', 'groqModel'], (result) => {
-            if (result.geminiApiKey) {
-                setApiKey(result.geminiApiKey);
-            }
-            if (result.groqApiKey) {
-                setGroqApiKey(result.groqApiKey);
-            }
-            if (result.aiProvider) {
-                setAiProvider(result.aiProvider);
-            }
-            if (result.groqModel) {
-                setGroqModel(result.groqModel);
-            }
+        chrome.storage.local.get([
+            'geminiApiKey', 'groqApiKey', 'openRouterApiKey', 'bytezApiKey',
+            'aiProvider', 'groqModel', 'openRouterModel', 'bytezModel'
+        ], (result) => {
+            if (result.geminiApiKey) setApiKey(result.geminiApiKey);
+            if (result.groqApiKey) setGroqApiKey(result.groqApiKey);
+            if (result.openRouterApiKey) setOpenRouterApiKey(result.openRouterApiKey);
+            if (result.bytezApiKey) setBytezApiKey(result.bytezApiKey);
+            if (result.aiProvider) setAiProvider(result.aiProvider);
+            if (result.groqModel) setGroqModel(result.groqModel);
+            if (result.openRouterModel) setOpenRouterModel(result.openRouterModel);
+            if (result.bytezModel) setBytezModel(result.bytezModel);
         });
     }, []);
 
     const handleSave = () => {
-        // Save Gemini API key
-        chrome.runtime.sendMessage({ action: 'set_api_key', apiKey }, (response) => {
-            if (response && response.success) {
-                // Save Groq API key
-                chrome.runtime.sendMessage({ action: 'set_groq_api_key', apiKey: groqApiKey }, (response2) => {
-                    if (response2 && response2.success) {
-                        // Save AI provider preference
-                        chrome.runtime.sendMessage({ action: 'set_ai_provider', provider: aiProvider }, (response3) => {
-                            if (response3 && response3.success) {
-                                // Save Groq Model directly to storage
-                                chrome.storage.local.set({ groqModel }, () => {
-                                    setStatus('Saved!');
-                                    setTimeout(() => setStatus(''), 2000);
-                                });
-                            }
-                        });
-                    }
-                });
-            }
+        // Save keys via message to ensure service initialization
+        chrome.runtime.sendMessage({ action: 'set_api_key', apiKey });
+        chrome.runtime.sendMessage({ action: 'set_groq_api_key', apiKey: groqApiKey });
+        chrome.runtime.sendMessage({ action: 'set_openrouter_api_key', apiKey: openRouterApiKey });
+        chrome.runtime.sendMessage({ action: 'set_bytez_api_key', apiKey: bytezApiKey });
+        chrome.runtime.sendMessage({ action: 'set_ai_provider', provider: aiProvider });
+
+        // Save models and preferences to storage
+        chrome.storage.local.set({
+            groqModel,
+            openRouterModel,
+            bytezModel
+        }, () => {
+            setStatus('Saved!');
+            setTimeout(() => setStatus(''), 2000);
         });
     };
 
@@ -191,42 +190,26 @@ const Popup = () => {
                 </div>
 
                 <div className="mb-6">
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-3 uppercase tracking-wide">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
                         <Settings size={14} className="text-blue-500" />
                         AI Provider
                     </label>
-                    <div className="flex gap-2 mb-4">
-                        <button
-                            onClick={() => setAiProvider('auto')}
-                            className={`flex-1 p-2.5 rounded-lg text-xs font-bold transition-all ${aiProvider === 'auto'
-                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                                : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
-                                }`}
+                    <div className="relative group mb-4">
+                        <select
+                            value={aiProvider}
+                            onChange={(e) => setAiProvider(e.target.value)}
+                            className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all shadow-sm appearance-none"
                         >
-                            Auto
-                        </button>
-                        <button
-                            onClick={() => setAiProvider('gemini')}
-                            className={`flex-1 p-2.5 rounded-lg text-xs font-bold transition-all ${aiProvider === 'gemini'
-                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                                : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
-                                }`}
-                        >
-                            Gemini
-                        </button>
-                        <button
-                            onClick={() => setAiProvider('groq')}
-                            className={`flex-1 p-2.5 rounded-lg text-xs font-bold transition-all ${aiProvider === 'groq'
-                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                                : 'bg-white text-slate-600 border border-slate-200 hover:border-blue-300'
-                                }`}
-                        >
-                            Groq
-                        </button>
+                            <option value="auto">Auto (Gemini → Groq → OpenRouter → Bytez)</option>
+                            <option value="gemini">Gemini (Google)</option>
+                            <option value="groq">Groq (Llama, Mixtral)</option>
+                            <option value="openrouter">OpenRouter (Free Models)</option>
+                            <option value="bytez">Bytez (Aggregator)</option>
+                        </select>
+                        <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+                            <Settings size={12} />
+                        </div>
                     </div>
-                    <p className="text-[10px] text-slate-500 mb-4 ml-1">
-                        <strong>Auto:</strong> Tries Gemini first, falls back to Groq on failure
-                    </p>
                 </div>
 
                 <div className="mb-4">
@@ -246,36 +229,80 @@ const Popup = () => {
                 </div>
 
                 <div className="mb-6">
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                        <Settings size={14} className="text-purple-500" />
-                        Groq API Key
-                    </label>
-                    <div className="relative group mb-3">
+                    <div className="mb-4">
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
+                            <Settings size={14} className="text-purple-500" />
+                            Groq Configuration
+                        </label>
                         <input
                             type="password"
                             value={groqApiKey}
                             onChange={(e) => setGroqApiKey(e.target.value)}
-                            className="w-full p-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-500/10 transition-all shadow-sm group-hover:border-purple-300"
-                            placeholder="Enter your Groq API Key"
+                            className="w-full p-3.5 mb-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-500/10 transition-all shadow-sm"
+                            placeholder="Groq API Key"
                         />
-                    </div>
-
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                        Groq Model
-                    </label>
-                    <div className="relative group mb-2">
                         <select
                             value={groqModel}
                             onChange={(e) => setGroqModel(e.target.value)}
-                            className="w-full p-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-purple-500 focus:ring-4 focus:ring-purple-500/10 transition-all shadow-sm group-hover:border-purple-300 appearance-none"
+                            className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/10 transition-all shadow-sm"
                         >
                             <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Recommended)</option>
                             <option value="moonshotai/kimi-k2-instruct-0905">Kimi k2 Instruct</option>
                             <option value="qwen/qwen3-32b">Qwen3 32B</option>
                         </select>
-                        <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
-                            <Settings size={14} />
-                        </div>
+                    </div>
+
+                    <div className="mb-4">
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
+                            <Settings size={14} className="text-green-500" />
+                            OpenRouter Configuration
+                        </label>
+                        <input
+                            type="password"
+                            value={openRouterApiKey}
+                            onChange={(e) => setOpenRouterApiKey(e.target.value)}
+                            className="w-full p-3.5 mb-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm"
+                            placeholder="OpenRouter API Key"
+                        />
+                        <select
+                            value={openRouterModel}
+                            onChange={(e) => setOpenRouterModel(e.target.value)}
+                            className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/10 transition-all shadow-sm"
+                        >
+                            <option value="meta-llama/llama-3-8b-instruct:free">Llama 3 8B (Free)</option>
+                            <option value="google/gemma-7b-it:free">Google Gemma 7B (Free)</option>
+                            <option value="mistralai/mistral-7b-instruct:free">Mistral 7B (Free)</option>
+                            <option value="microsoft/phi-3-medium-128k-instruct:free">Phi-3 Medium (Free)</option>
+                            <option value="moonshotai/kimi-k2">Kimi k2</option>
+                            <option value="z-ai/glm-4.5-air">GLM-4.5 Air</option>
+                            <option value="openai/gpt-oss-120b">GPT-OSS 120B</option>
+                        </select>
+                    </div>
+
+                    <div className="mb-4">
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
+                            <Settings size={14} className="text-orange-500" />
+                            Bytez Configuration
+                        </label>
+                        <input
+                            type="password"
+                            value={bytezApiKey}
+                            onChange={(e) => setBytezApiKey(e.target.value)}
+                            className="w-full p-3.5 mb-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition-all shadow-sm"
+                            placeholder="Bytez API Key"
+                        />
+                        <select
+                            value={bytezModel}
+                            onChange={(e) => setBytezModel(e.target.value)}
+                            className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/10 transition-all shadow-sm"
+                        >
+                            <option value="openai/gpt-oss-120b">GPT-OSS 120B</option>
+                            <option value="google/gemini-2.5-flash-lite">Gemini 2.5 Flash Lite</option>
+                            <option value="Qwen/Qwen3-0.6B">Qwen3 0.6B</option>
+                            <option value="Qwen/Qwen3-Coder-30B-A3B-Instruct">Qwen3 Coder 30B</option>
+                            <option value="meta-llama/Llama-3.2-11B-Vision-Instruct">Llama 3.2 11B Vision</option>
+                            <option value="mistralai/Mistral-7B-Instruct-v0.1">Mistral 7B Instruct v0.1</option>
+                        </select>
                     </div>
 
                     <p className="text-[10px] text-slate-400 mt-2 ml-1">

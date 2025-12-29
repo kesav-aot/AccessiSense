@@ -10,6 +10,12 @@
     "sidePanel",
     "tabs"
   ],
+  "host_permissions": [
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.groq.com/*",
+    "https://openrouter.ai/*",
+    "https://api.bytez.com/*"
+  ],
   "action": {
     "default_popup": "src/popup/index.html"
   },
@@ -20,7 +26,7 @@
   "content_scripts": [
     {
       "js": [
-        "assets/index.jsx-loader-qGt2ts7A.js"
+        "assets/index.jsx-loader-BG5X8nk2.js"
       ],
       "matches": [
         "<all_urls>"
@@ -44,7 +50,7 @@
       "resources": [
         "assets/client-DlnFrWvS.js",
         "assets/x-F0KMSd2T.js",
-        "assets/index.jsx-BNWVsuwE.js"
+        "assets/index.jsx-B8F1FGD_.js"
       ],
       "use_dynamic_url": false
     }
