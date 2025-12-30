@@ -227,26 +227,5 @@ Format as JSON: {
     }
 };
 
-// Listen for messages from content script
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action === 'groq_analyze_issue') {
-        getExplanationAndFix(request.issue, request.html).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'groq_analyze_page') {
-        analyzePageAccessibility(request.violations, request.pageContext).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'groq_detect_patterns') {
-        detectPatterns(request.violations).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'groq_prioritize_issues') {
-        prioritizeIssues(request.violations).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'set_groq_api_key') {
-        initializeGroq(request.apiKey);
-        sendResponse({ success: true });
-    }
-});
+// NOTE: Message listener removed - all routing handled by unifiedAIService.js
+// This prevents duplicate message handlers and race conditions

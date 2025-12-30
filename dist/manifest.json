@@ -8,7 +8,8 @@
     "scripting",
     "storage",
     "sidePanel",
-    "tabs"
+    "tabs",
+    "downloads"
   ],
   "host_permissions": [
     "https://generativelanguage.googleapis.com/*",
@@ -26,7 +27,7 @@
   "content_scripts": [
     {
       "js": [
-        "assets/index.jsx-loader-BG5X8nk2.js"
+        "assets/index.jsx-loader-BbiLlO7Z.js"
       ],
       "matches": [
         "<all_urls>"
@@ -50,7 +51,7 @@
       "resources": [
         "assets/client-DlnFrWvS.js",
         "assets/x-F0KMSd2T.js",
-        "assets/index.jsx-B8F1FGD_.js"
+        "assets/index.jsx-B0hdUK4O.js"
       ],
       "use_dynamic_url": false
     }

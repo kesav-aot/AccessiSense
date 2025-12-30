@@ -6,7 +6,8 @@ let currentModel = DEFAULT_MODEL;
 
 export const SUPPORTED_MODELS = {
     GPT_OSS_120B: 'openai/gpt-oss-120b',
-    GEMINI_2_5_FLASH_LITE: 'google/gemini-2.5-flash-lite',
+    GEMINI_1_5_FLASH: 'google/gemini-1.5-flash',
+    GEMINI_2_0_FLASH_EXP: 'google/gemini-2.0-flash-exp',
     QWEN_3_0_6B: 'Qwen/Qwen3-0.6B',
     QWEN_3_CODER_30B_INSTRUCT: 'Qwen/Qwen3-Coder-30B-A3B-Instruct',
     LLAMA_3_2_11B_VISION_INSTRUCT: 'meta-llama/Llama-3.2-11B-Vision-Instruct',

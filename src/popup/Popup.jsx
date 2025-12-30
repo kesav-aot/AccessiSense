@@ -297,7 +297,8 @@ const Popup = () => {
                             className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/10 transition-all shadow-sm"
                         >
                             <option value="openai/gpt-oss-120b">GPT-OSS 120B</option>
-                            <option value="google/gemini-2.5-flash-lite">Gemini 2.5 Flash Lite</option>
+                            <option value="google/gemini-1.5-flash">Gemini 1.5 Flash</option>
+                            <option value="google/gemini-2.0-flash-exp">Gemini 2.0 Flash (Experimental)</option>
                             <option value="Qwen/Qwen3-0.6B">Qwen3 0.6B</option>
                             <option value="Qwen/Qwen3-Coder-30B-A3B-Instruct">Qwen3 Coder 30B</option>
                             <option value="meta-llama/Llama-3.2-11B-Vision-Instruct">Llama 3.2 11B Vision</option>

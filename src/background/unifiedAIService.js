@@ -153,7 +153,7 @@ export const getAltTextSuggestion = async (imageBase64) => {
  * @param {string} pageContext - Page context information
  * @returns {Promise<Object>} Analysis results
  */
-export const analyzePageAccessibility = async (violations, pageContext) => {
+export const analyzePageAccessibility = async (violations, pageContext, keyboardResults = null) => {
     if (!violations || !Array.isArray(violations) || !pageContext) {
         return { error: 'Violations array and page context are required.' };
     }
@@ -163,7 +163,8 @@ export const analyzePageAccessibility = async (violations, pageContext) => {
         openRouterService.analyzePageAccessibility,
         bytezService.analyzePageAccessibility,
         violations,
-        pageContext
+        pageContext,
+        keyboardResults
     );
 };
 
@@ -286,7 +287,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             if (!request.violations || !request.pageContext) {
                 return { error: 'Violations and page context are required.' };
             }
-            return await analyzePageAccessibility(request.violations, request.pageContext);
+            return await analyzePageAccessibility(request.violations, request.pageContext, request.keyboardResults);
         },
         detect_patterns: async () => {
             if (!request.violations) {
@@ -327,6 +328,25 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
             const success = initializeBytez(request.apiKey);
             return { success };
+        },
+        capture_screenshot: async () => {
+            // CORS fallback: Capture screenshot of the visible tab
+            if (!sender.tab || !sender.tab.id) {
+                return { error: 'No tab ID available for screenshot.' };
+            }
+
+            try {
+                const dataUrl = await chrome.tabs.captureVisibleTab(sender.tab.windowId, {
+                    format: 'png'
+                });
+
+                // If rect is provided, we could crop it (requires canvas manipulation)
+                // For now, return the full screenshot - AI can still analyze it
+                return { imageBase64: dataUrl };
+            } catch (error) {
+                console.error('Screenshot capture failed:', error);
+                return { error: 'Failed to capture screenshot: ' + error.message };
+            }
         },
         set_ai_provider: () => {
             if (!request.provider) {
