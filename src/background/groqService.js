@@ -6,6 +6,9 @@ let groqClient = null;
 export const initializeGroq = (apiKey) => {
     groqClient = new Groq({
         apiKey,
+        // WARNING: dangerouslyAllowBrowser is set to true because this runs in a browser extension context (Service Worker).
+        // Ideally, API requests should be proxied through a secured backend to protect the API Key.
+        // Users are advised to limit the scope/budget of the API Key used here.
         dangerouslyAllowBrowser: true
     });
     // Persist key
@@ -21,13 +24,27 @@ chrome.storage.local.get(['groqApiKey'], (result) => {
 
 // Helper to extract JSON from AI response (handles text before/after JSON)
 const extractJSON = (text) => {
-    // Try to find JSON object in the response
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-        return jsonMatch[0];
+    const startIndex = text.indexOf('{');
+    if (startIndex === -1) return text;
+
+    let braceCount = 0;
+    let endIndex = -1;
+
+    for (let i = startIndex; i < text.length; i++) {
+        if (text[i] === '{') braceCount++;
+        else if (text[i] === '}') {
+            braceCount--;
+            if (braceCount === 0) {
+                endIndex = i;
+                break;
+            }
+        }
     }
-    // If no JSON found, return the text as-is
-    return text;
+
+    if (endIndex !== -1) {
+        return text.substring(startIndex, endIndex + 1);
+    }
+    return text; // Fallback if no balancing brace found
 };
 
 // Helper to call Groq API

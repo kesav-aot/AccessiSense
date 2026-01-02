@@ -999,22 +999,23 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
 </body>
 </html>`;
 
-  try {
-    const blob = new Blob([htmlContent], { type: 'text/html; charset=utf-8' });
-    const downloadUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = `accessisense-report-${Date.now()}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(downloadUrl);
-  } catch (error) {
-    console.error('AccessiSense: Failed to generate report', error);
-    if (typeof window !== 'undefined') {
-      alert('Failed to generate report. Please try again.');
+  if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+    try {
+      const blob = new Blob([htmlContent], { type: 'text/html; charset=utf-8' });
+      const downloadUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = `accessisense-report-${Date.now()}.html`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(downloadUrl);
+    } catch (error) {
+      console.error('AccessiSense: Failed to generate report download', error);
     }
   }
+
+  return htmlContent;
 };
 
 export const exportJson = (issues, keyboardResults = null, aiInsights = null, metrics = null) => {

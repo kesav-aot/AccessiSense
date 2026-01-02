@@ -4,7 +4,7 @@ import { runScan } from './Scanner';
 import { highlightIssues, clearHighlights } from './Highlighter';
 import { captureNodeScreenshot } from './ScreenshotService';
 import { generateReport, exportJson, exportCSV } from '../components/ReportGenerator';
-import { AlertCircle, CheckCircle, RefreshCw, X, FileText, Download, Eye, EyeOff, Info, ChevronDown, ChevronUp, Keyboard, Sparkles, Wand2, Smartphone, Tablet, Monitor, Layout, List, ChevronRight, Clock, Trash2, Camera } from 'lucide-react';
+import { AlertCircle, CheckCircle, RefreshCw, X, FileText, Download, Eye, EyeOff, Info, ChevronDown, ChevronUp, Keyboard, Sparkles, Wand2, Smartphone, Tablet, Monitor, Layout, List, ChevronRight, Clock, Trash2, Camera, MessageSquare, Code, Terminal } from 'lucide-react';
 import {
     WCAG_LEVELS,
     WCAG_VERSIONS,
@@ -654,6 +654,46 @@ const Sidebar = () => {
             value: text
         };
         applyRemediation(remediation, issue);
+    };
+
+    const handleDevHandoff = async (issue, platform) => {
+        const node = issue.nodes[0];
+        const element = document.querySelector(node.target[0]);
+        const html = element ? element.outerHTML : '<!-- Element not found -->';
+
+        const prompt = `Fix this WCAG 2.1 accessibility issue:
+[Issue]
+${issue.help} (${issue.id})
+Impact: ${issue.impact}
+
+[Description]
+${issue.description}
+
+[HTML]
+${html}
+
+[Target Elements]
+${issue.nodes.length} occurrences. Primary: ${node.target.join(' > ')}
+
+[Task]
+Provide a production-ready fix for this specific violation.
+${platform === 'Claude' ? 'Explain the reasoning briefly.' : ''}
+${platform === 'Codex' ? 'Provide only the code snippet.' : ''}
+${platform === 'Gemini' ? 'Format for CLI input.' : ''}`;
+
+        try {
+            await navigator.clipboard.writeText(prompt);
+            console.log(`Prompt for ${platform} copied to clipboard!`);
+            // Optional: Show toast or feedback
+            const btn = document.activeElement;
+            if (btn) {
+                const originalTitle = btn.getAttribute('title');
+                btn.setAttribute('title', 'Copied!');
+                setTimeout(() => btn.setAttribute('title', originalTitle), 2000);
+            }
+        } catch (err) {
+            console.error('Failed to copy: ', err);
+        }
     };
 
     // Always show FAB when extension is active
@@ -1391,6 +1431,32 @@ const Sidebar = () => {
                                                                                 Gen Alt
                                                                             </button>
                                                                         )}
+                                                                    </div>
+                                                                </div>
+                                                                <div className="mt-2 pt-2 border-t border-slate-50 flex items-center gap-2">
+                                                                    <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Dev Handoff:</span>
+                                                                    <div className="flex gap-1">
+                                                                        <button
+                                                                            onClick={() => handleDevHandoff(issue, 'Claude')}
+                                                                            className="p-1.5 rounded bg-slate-50 text-slate-600 hover:bg-orange-50 hover:text-orange-600 transition-colors border border-slate-100 hover:border-orange-200"
+                                                                            title="Copy prompt for Claude"
+                                                                        >
+                                                                            <MessageSquare size={10} />
+                                                                        </button>
+                                                                        <button
+                                                                            onClick={() => handleDevHandoff(issue, 'Codex')}
+                                                                            className="p-1.5 rounded bg-slate-50 text-slate-600 hover:bg-blue-50 hover:text-blue-600 transition-colors border border-slate-100 hover:border-blue-200"
+                                                                            title="Copy prompt for Codex/Copilot"
+                                                                        >
+                                                                            <Code size={10} />
+                                                                        </button>
+                                                                        <button
+                                                                            onClick={() => handleDevHandoff(issue, 'Gemini')}
+                                                                            className="p-1.5 rounded bg-slate-50 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors border border-slate-100 hover:border-indigo-200"
+                                                                            title="Copy prompt for Gemini CLI"
+                                                                        >
+                                                                            <Terminal size={10} />
+                                                                        </button>
                                                                     </div>
                                                                 </div>
                                                             </div>

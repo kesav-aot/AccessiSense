@@ -57,11 +57,11 @@ const callWithFallback = async (geminiFunc, groqFunc, openRouterFunc, bytezFunc,
             }
             return result;
         } catch (error) {
-            console.warn('Gemini error, attempting fallback to Groq...', error);
+            console.warn('Gemini error, attempting fallback to Groq...', error.message || error);
             try {
                 return await groqFunc(...args);
             } catch (groqError) {
-                console.error('Both providers failed:', { gemini: error, groq: groqError });
+                console.error('Both providers failed:', { gemini: error.message || error, groq: groqError.message || groqError });
                 return {
                     error: 'All AI providers failed. Please check your API keys and try again.'
                 };
@@ -73,7 +73,7 @@ const callWithFallback = async (geminiFunc, groqFunc, openRouterFunc, bytezFunc,
         try {
             return await geminiFunc(...args);
         } catch (error) {
-            console.error('Gemini error:', error);
+            console.error('Gemini error:', error.message || error);
             return { error: 'Gemini service failed. Please check your API key.' };
         }
     }
@@ -82,7 +82,7 @@ const callWithFallback = async (geminiFunc, groqFunc, openRouterFunc, bytezFunc,
         try {
             return await groqFunc(...args);
         } catch (error) {
-            console.error('Groq error:', error);
+            console.error('Groq error:', error.message || error);
             return { error: 'Groq service failed. Please check your API key.' };
         }
     }
@@ -91,7 +91,7 @@ const callWithFallback = async (geminiFunc, groqFunc, openRouterFunc, bytezFunc,
         try {
             return await openRouterFunc(...args);
         } catch (error) {
-            console.error('OpenRouter error:', error);
+            console.error('OpenRouter error:', error.message || error);
             return { error: 'OpenRouter service failed. Please check your API key.' };
         }
     }
@@ -100,7 +100,7 @@ const callWithFallback = async (geminiFunc, groqFunc, openRouterFunc, bytezFunc,
         try {
             return await bytezFunc(...args);
         } catch (error) {
-            console.error('Bytez error:', error);
+            console.error('Bytez error:', error.message || error);
             return { error: 'Bytez service failed. Please check your API key.' };
         }
     }

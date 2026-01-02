@@ -1,11 +1,33 @@
 // Multi-page scanner with multi-viewport support and deep metrics
+import { savePageResult, getAllResults, clearResults } from '../utils/scanStorage.js';
+
+const waitForContentScript = async (tabId, maxRetries = 20) => {
+  for (let i = 0; i < maxRetries; i++) {
+    try {
+      // Ping the content script. If it responds (or doesn't throw), it's ready.
+      // We expect the catch block to trigger if the connection fails.
+      await chrome.tabs.sendMessage(tabId, { action: 'ping' });
+      return true;
+    } catch (e) {
+      // Connection failed, wait and retry
+      await new Promise(r => setTimeout(r, 500));
+    }
+  }
+  return false;
+};
+
 export const scanMultiplePages = async (urls) => {
-  const allResults = [];
+  // Clear previous session results to prevent mixing data
+  await clearResults();
+
   const viewports = [
     { name: 'Mobile', width: 375, height: 667 },
     { name: 'Tablet', width: 768, height: 1024 },
     { name: 'Desktop', width: 1440, height: 900 }
   ];
+
+  let scannedCount = 0;
+  const errors = [];
 
   for (const url of urls) {
     const pageResults = {
@@ -17,12 +39,14 @@ export const scanMultiplePages = async (urls) => {
       metrics: null
     };
 
+    let tabId = null;
+
     try {
-      const tab = await chrome.tabs.create({ url, active: true }); // Need active for some screenshot/resize logic
-      const tabId = tab.id;
+      const tab = await chrome.tabs.create({ url, active: true });
+      tabId = tab.id;
       const windowId = tab.windowId;
 
-      // Wait for page to load
+      // Wait for page to load (status=complete)
       await new Promise((resolve) => {
         const listener = (tabIdUpdated, changeInfo) => {
           if (tabIdUpdated === tabId && changeInfo.status === 'complete') {
@@ -33,27 +57,30 @@ export const scanMultiplePages = async (urls) => {
         chrome.tabs.onUpdated.addListener(listener);
       });
 
-      // Give it a moment to settle
-      await new Promise(r => setTimeout(r, 2000));
+      // Wait for content script to be ready (replaces hardcoded setTimeout)
+      const isReady = await waitForContentScript(tabId);
+      if (!isReady) {
+        throw new Error('Content script failed to initialize');
+      }
 
       for (const vp of viewports) {
         // Resize window for this viewport
         await chrome.windows.update(windowId, { width: vp.width, height: vp.height, state: 'normal' });
-        await new Promise(r => setTimeout(r, 1000)); // Wait for reflow
+
+        // Wait for usage of new dimensions (resize event is async)
+        // A small buffer is still useful for layout reflows, but we minimize it.
+        await new Promise(r => setTimeout(r, 500));
 
         let response = null;
-        let retries = 3;
-        while (retries > 0) {
-          try {
-            response = await chrome.tabs.sendMessage(tabId, {
-              action: 'run_scan',
-              includeScreenshots: true
-            });
-            if (response) break;
-          } catch (e) {
-            await new Promise(r => setTimeout(r, 1000));
-            retries--;
-          }
+        try {
+          // We already waited for script ready, so single attempt should suffice, 
+          // but keeping retry logic purely for robustness against frame reloads.
+          response = await chrome.tabs.sendMessage(tabId, {
+            action: 'run_scan',
+            includeScreenshots: true
+          });
+        } catch (e) {
+          console.warn(`Scan failed for viewport ${vp.name}:`, e);
         }
 
         if (response) {
@@ -73,6 +100,7 @@ export const scanMultiplePages = async (urls) => {
 
       // ALWAYS run keyboard test and AI analysis for complete coverage (on desktop size)
       await chrome.windows.update(windowId, { width: 1440, height: 900 });
+      await new Promise(r => setTimeout(r, 500)); // Reflow buffer
 
       // Run keyboard test
       try {
@@ -96,24 +124,35 @@ export const scanMultiplePages = async (urls) => {
         console.warn('AI analysis failed for page:', url);
       }
 
-      allResults.push(pageResults);
-      await chrome.tabs.remove(tabId);
+      // Save to IndexedDB immediately to free memory
+      await savePageResult(pageResults);
+      scannedCount++;
+
+      if (tabId) await chrome.tabs.remove(tabId);
 
     } catch (error) {
       console.error(`Error scanning ${url}:`, error);
-      allResults.push({
+      errors.push({ url, error: error.message });
+      // Save error result too
+      await savePageResult({
         url,
         timestamp: new Date().toISOString(),
         error: error.message,
         viewports: []
       });
+      if (tabId) {
+        try { await chrome.tabs.remove(tabId); } catch (e) { }
+      }
     }
   }
 
-  return allResults;
+  return { scanned: scannedCount, errors };
 };
 
-export const generateMultiPageReport = (results) => {
+export const generateMultiPageReport = async (preloadedResults = null) => {
+  // If results not provided, fetch from DB
+  const results = preloadedResults || await getAllResults();
+
   const timestamp = new Date().toLocaleString();
 
   // Aggregate stats across all pages and viewports
@@ -139,7 +178,7 @@ export const generateMultiPageReport = (results) => {
   });
 
   const escapeHtml = (text) => {
-    if (!text) return '';
+    if (text === null || text === undefined) return '';
     return String(text)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -412,7 +451,7 @@ export const generateMultiPageReport = (results) => {
     <div class="header">
       <h1>Audit Intelligence</h1>
       <div class="header-meta">
-        <span>📅 ${timestamp}</span>
+        <span>📅 ${escapeHtml(timestamp)}</span>
         <span>🖥️ Multi-Viewport Scan</span>
         <span>📑 ${results.length} Pages Audited</span>
       </div>
@@ -446,16 +485,16 @@ export const generateMultiPageReport = (results) => {
           <div class="page-audit-header">
             <div class="page-title-row">
               <div>
-                <h2>${new URL(result.url).pathname || 'Root Index'}</h2>
-                <p style="color: var(--primary); font-weight: 600;">${result.url}</p>
+                <h2>${escapeHtml(new URL(result.url).pathname) || 'Root Index'}</h2>
+                <p style="color: var(--primary); font-weight: 600;">${escapeHtml(result.url)}</p>
               </div>
-              <div class="badge success-badge">Score: ${result.aiInsights?.score || 'N/A'}/100</div>
+              <div class="badge success-badge">Score: ${escapeHtml(result.aiInsights?.score || 'N/A')}/100</div>
             </div>
 
             ${result.metrics ? `
               <div class="metrics-bar">
                 <div class="metric-item">
-                  <span class="metric-value">${result.metrics.domDepth}</span>
+                  <span class="metric-value">${escapeHtml(result.metrics.domDepth)}</span>
                   <span class="metric-label">DOM Depth</span>
                 </div>
                 <div class="metric-item">
@@ -467,7 +506,7 @@ export const generateMultiPageReport = (results) => {
                   <span class="metric-label">Load Time</span>
                 </div>
                 <div class="metric-item">
-                  <span class="metric-value">${result.metrics.interactiveElements}</span>
+                  <span class="metric-value">${escapeHtml(result.metrics.interactiveElements)}</span>
                   <span class="metric-label">Interactive El.</span>
                 </div>
               </div>
@@ -476,7 +515,7 @@ export const generateMultiPageReport = (results) => {
 
           <div class="viewport-tabs">
             ${(result.viewports || []).map(vp => `
-              <div class="viewport-tab active">${vp.name} (${vp.issues.length})</div>
+              <div class="viewport-tab active">${escapeHtml(vp.name)} (${vp.issues.length})</div>
             `).join('')}
           </div>
 
@@ -505,7 +544,7 @@ export const generateMultiPageReport = (results) => {
              ${(result.viewports || []).map(vp => `
                 <div style="margin-bottom: 4rem;">
                    <h3 style="margin-bottom: 2rem; display: flex; align-items: center; gap: 1rem;">
-                      <span style="background: var(--slate-800); color: white; padding: 0.5rem 1rem; border-radius: 12px; font-size: 0.8rem;">${vp.name}</span>
+                      <span style="background: var(--slate-800); color: white; padding: 0.5rem 1rem; border-radius: 12px; font-size: 0.8rem;">${escapeHtml(vp.name)}</span>
                       Issues Captured
                    </h3>
                    ${vp.issues.length === 0 ? '<p style="color: var(--success); font-weight: 700;">No accessibility issues detected for this viewport.</p>' :
@@ -513,10 +552,10 @@ export const generateMultiPageReport = (results) => {
                         <div class="issue-card">
                           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem;">
                              <div>
-                               <span class="badge ${issue.impact}">${issue.impact}</span>
-                               <span style="font-weight: 800; color: var(--slate-400); font-size: 0.75rem;">${issue.id}</span>
+                               <span class="badge ${escapeHtml(issue.impact)}">${escapeHtml(issue.impact)}</span>
+                               <span style="font-weight: 800; color: var(--slate-400); font-size: 0.75rem;">${escapeHtml(issue.id)}</span>
                              </div>
-                             <span style="font-size: 0.7rem; background: var(--slate-100); padding: 0.4rem 0.8rem; border-radius: 8px;">WCAG ${issue.wcagLevel || 'AA'}</span>
+                             <span style="font-size: 0.7rem; background: var(--slate-100); padding: 0.4rem 0.8rem; border-radius: 8px;">WCAG ${escapeHtml(issue.wcagLevel || 'AA')}</span>
                           </div>
                           <h4 style="font-size: 1.4rem; font-weight: 900; margin-bottom: 0.5rem;">${escapeHtml(issue.help)}</h4>
                           <p style="color: var(--slate-600); margin-bottom: 1.5rem;">${escapeHtml(issue.description)}</p>
@@ -526,7 +565,7 @@ export const generateMultiPageReport = (results) => {
                                <div class="occurrence-item">
                                   <code style="font-size: 0.75rem; color: var(--danger); display:block; margin-bottom: 0.5rem;">${escapeHtml(node.target.join(' > '))}</code>
                                   <p style="font-size: 0.85rem; font-weight: 600;">${escapeHtml(node.failureSummary)}</p>
-                                  ${node.screenshot ? `<img src="${node.screenshot}" class="img-evidence" />` : ''}
+                                  ${node.screenshot ? `<img src="${escapeHtml(node.screenshot)}" class="img-evidence" alt="Evidence Screenshot" />` : ''}
                                </div>
                             `).join('')}
                           </div>

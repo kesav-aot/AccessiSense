@@ -18,6 +18,31 @@ const getModel = () => {
 // Helper for delay
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+// Helper to extract JSON from AI response
+const extractJSON = (text) => {
+    const startIndex = text.indexOf('{');
+    if (startIndex === -1) return text;
+
+    let braceCount = 0;
+    let endIndex = -1;
+
+    for (let i = startIndex; i < text.length; i++) {
+        if (text[i] === '{') braceCount++;
+        else if (text[i] === '}') {
+            braceCount--;
+            if (braceCount === 0) {
+                endIndex = i;
+                break;
+            }
+        }
+    }
+
+    if (endIndex !== -1) {
+        return text.substring(startIndex, endIndex + 1);
+    }
+    return text;
+};
+
 // Helper to handle API calls with retry and fallback
 const callGeminiWithFallback = async (prompt, systemInstruction = null) => {
     const maxRetries = 3;
@@ -106,7 +131,7 @@ IMPORTANT: 'remediation.type' is REQUIRED if remediation is provided.`;
         const text = response.text();
         try {
             // Clean up markdown code blocks if present
-            const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
+            const jsonStr = extractJSON(text);
             const parsed = JSON.parse(jsonStr);
 
             // Validate remediation object
@@ -161,7 +186,7 @@ Format as JSON: { "options": ["Option 1", "Option 2", "Option 3"] }`;
         const response = result.response;
         const text = response.text();
         try {
-            const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
+            const jsonStr = extractJSON(text);
             return JSON.parse(jsonStr);
         } catch (e) {
             return { options: [text] };
@@ -225,7 +250,7 @@ Format as JSON: {
         const response = await callGeminiWithFallback(prompt);
         if (!response) throw new Error('No response from AI');
         const text = response.text();
-        const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
+        const jsonStr = extractJSON(text);
         return JSON.parse(jsonStr);
     } catch (error) {
         console.error('AI Analysis Error:', error);
@@ -263,7 +288,7 @@ Format as JSON: {
         const response = await callGeminiWithFallback(prompt);
         if (!response) throw new Error('No response from AI');
         const text = response.text();
-        const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
+        const jsonStr = extractJSON(text);
         return JSON.parse(jsonStr);
     } catch (error) {
         console.error('Pattern Detection Error:', error);
@@ -297,7 +322,7 @@ Format as JSON: {
         const response = await callGeminiWithFallback(prompt);
         if (!response) throw new Error('No response from AI');
         const text = response.text();
-        const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
+        const jsonStr = extractJSON(text);
         return JSON.parse(jsonStr);
     } catch (error) {
         console.error('Priority Ranking Error:', error);

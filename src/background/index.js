@@ -5,10 +5,11 @@ import { scanMultiplePages, generateMultiPageReport } from '../components/MultiP
 // Handle multi-page scanning requests
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'scan_multiple_pages') {
-        scanMultiplePages(request.urls).then(results => {
+        scanMultiplePages(request.urls).then(async (scanSummary) => {
             // Generate and download the multi-page report
             try {
-                const htmlContent = generateMultiPageReport(results);
+                // Pass null to force fetching from storage (as scanSummary doesn't contain the full data)
+                const htmlContent = await generateMultiPageReport(null);
 
                 // Convert to data URL for download
                 // Using a more robust encoding for Service Workers
@@ -31,7 +32,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         console.error('Download failed:', chrome.runtime.lastError);
                         sendResponse({ success: false, error: chrome.runtime.lastError.message });
                     } else {
-                        sendResponse({ success: true, downloadId });
+                        sendResponse({ success: true, downloadId, summary: scanSummary });
                     }
                 });
             } catch (error) {
