@@ -8,7 +8,14 @@
         "scripting",
         "storage",
         "sidePanel",
-        "tabs"
+        "tabs",
+        "downloads"
+    ],
+    "host_permissions": [
+        "https://generativelanguage.googleapis.com/*",
+        "https://api.groq.com/*",
+        "https://openrouter.ai/*",
+        "https://api.bytez.com/*"
     ],
     "action": {
         "default_popup": "src/popup/index.html"

@@ -44,13 +44,49 @@ function getWCAGLevel(criteria) {
 }
 
 /**
+ * Check if an element or its parents should be excluded from scanning
+ */
+function isExcluded(el) {
+    if (!el || !el.closest) return false;
+    const excludedSelectors = [
+        '#accessisense-root',
+        '#accessisense-filters',
+        '#accessisense-sidebar-root',
+        '.accessisense-overlay',
+        '[id^="accessisense-"]',
+        '[id^="jam-coms-"]',
+        '[id^="jam-root-"]',
+        '.jam-extension',
+        '#jam-sidebar-root',
+        '[class*="accessisense-"]'
+    ];
+
+    try {
+        return excludedSelectors.some(selector => el.closest(selector));
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * Helper to query elements and filter out excluded ones
+ */
+function querySelectorAllFiltered(selector) {
+    return Array.from(document.querySelectorAll(selector)).filter(el => !isExcluded(el));
+}
+
+/**
  * Generate CSS selector for an element
  */
 function getSelector(el) {
     if (!el || !el.tagName) return '';
-    if (el.id) return `#${el.id}`;
+    if (el.id) return `#${CSS.escape(el.id)}`;
     if (el.className && typeof el.className === 'string') {
-        const classes = el.className.split(' ').filter(c => c && !c.includes(':')).slice(0, 2).join('.');
+        const classes = el.className.split(' ')
+            .filter(c => c && !c.includes(':'))
+            .map(c => CSS.escape(c))
+            .slice(0, 2)
+            .join('.');
         if (classes) return `${el.tagName.toLowerCase()}.${classes}`;
     }
 
@@ -60,7 +96,7 @@ function getSelector(el) {
     let depth = 0;
     while (parent && depth < 2) {
         if (parent.id) {
-            path = `#${parent.id} > ${path}`;
+            path = `#${CSS.escape(parent.id)} > ${path}`;
             break;
         }
         path = `${parent.tagName.toLowerCase()} > ${path}`;
@@ -83,7 +119,7 @@ function getSelector(el) {
  */
 export function validateHeadingStructure() {
     const issues = [];
-    const headings = document.querySelectorAll('h1, h2, h3, h4, h5, h6');
+    const headings = querySelectorAllFiltered('h1, h2, h3, h4, h5, h6');
     const headingLevels = [];
     const h1s = [];
 
@@ -156,11 +192,11 @@ export function validateHeadingStructure() {
         if (current.level > previous.level + 1) {
             issues.push(createIssue(
                 'skipped-heading-level',
-                `Heading level skipped from H${previous.level} to H${current.level}`,
+                'Heading level skipped',
                 'moderate',
                 [current.element],
                 ['1.3.1'],
-                `Heading levels should not be skipped. Found H${current.level} after H${previous.level}`
+                `Heading level skipped from H${previous.level} to H${current.level}`
             ));
         }
     }
@@ -180,7 +216,7 @@ export function validateHeadingStructure() {
  */
 export function validateLinkText() {
     const issues = [];
-    const links = document.querySelectorAll('a[href]');
+    const links = querySelectorAllFiltered('a[href]');
 
     const genericPhrases = [
         'click here', 'click', 'here', 'read more', 'learn more', 'more',
@@ -213,11 +249,11 @@ export function validateLinkText() {
         if (genericPhrases.includes(accessibleText.toLowerCase())) {
             issues.push(createIssue(
                 'generic-link-text',
-                `Link has generic text: "${accessibleText}"`,
+                'Link has generic text',
                 'moderate',
                 [link],
                 ['2.4.4', '2.4.9'],
-                'Link text should describe the destination or purpose'
+                `Link text "${accessibleText}" does not describe the destination or purpose`
             ));
         }
 
@@ -225,11 +261,11 @@ export function validateLinkText() {
         if (accessibleText.length < 3 && !link.querySelector('img, svg')) {
             issues.push(createIssue(
                 'short-link-text',
-                `Link text is too short: "${accessibleText}"`,
+                'Link text is too short',
                 'moderate',
                 [link],
                 ['2.4.4'],
-                'Link text should be descriptive enough to understand purpose'
+                `Link text "${accessibleText}" is too short to understand purpose`
             ));
         }
 
@@ -265,7 +301,7 @@ export function validateFormAccessibility() {
 
     // Check radio button groups
     const radioGroups = new Map();
-    document.querySelectorAll('input[type="radio"]').forEach(radio => {
+    querySelectorAllFiltered('input[type="radio"]').forEach(radio => {
         const name = radio.name;
         if (!radioGroups.has(name)) {
             radioGroups.set(name, []);
@@ -302,8 +338,8 @@ export function validateFormAccessibility() {
     });
 
     // Check for required fields without indication
-    document.querySelectorAll('[required], [aria-required="true"]').forEach(field => {
-        const label = document.querySelector(`label[for="${field.id}"]`) || field.closest('label');
+    querySelectorAllFiltered('[required], [aria-required="true"]').forEach(field => {
+        const label = querySelectorAllFiltered(`label[for="${field.id}"]`)[0] || field.closest('label');
         const labelText = label?.textContent || '';
         const ariaLabel = field.getAttribute('aria-label') || '';
 
@@ -322,8 +358,8 @@ export function validateFormAccessibility() {
     });
 
     // Check for inputs without associated labels
-    document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea').forEach(field => {
-        const hasLabel = field.id && document.querySelector(`label[for="${field.id}"]`);
+    querySelectorAllFiltered('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea').forEach(field => {
+        const hasLabel = field.id && querySelectorAllFiltered(`label[for="${field.id}"]`).length > 0;
         const hasWrappingLabel = field.closest('label');
         const hasAriaLabel = field.getAttribute('aria-label');
         const hasAriaLabelledBy = field.getAttribute('aria-labelledby');
@@ -358,6 +394,7 @@ export function validateFormAccessibility() {
     };
 
     document.querySelectorAll('input[type="text"], input[type="email"], input[type="tel"]').forEach(input => {
+        if (isExcluded(input)) return;
         const name = (input.name || '').toLowerCase();
         const id = (input.id || '').toLowerCase();
         const placeholder = (input.placeholder || '').toLowerCase();
@@ -394,7 +431,7 @@ export function validateMediaAccessibility() {
     const issues = [];
 
     // Check for autoplay videos/audio
-    document.querySelectorAll('video[autoplay], audio[autoplay]').forEach(media => {
+    querySelectorAllFiltered('video[autoplay], audio[autoplay]').forEach(media => {
         const muted = media.hasAttribute('muted') || media.muted;
         if (!muted) {
             issues.push(createIssue(
@@ -409,7 +446,7 @@ export function validateMediaAccessibility() {
     });
 
     // Check for videos without captions
-    document.querySelectorAll('video').forEach(video => {
+    querySelectorAllFiltered('video').forEach(video => {
         const hasTrack = video.querySelector('track[kind="captions"], track[kind="subtitles"]');
         if (!hasTrack) {
             issues.push(createIssue(
@@ -424,7 +461,7 @@ export function validateMediaAccessibility() {
     });
 
     // Check for audio without transcript link
-    document.querySelectorAll('audio').forEach(audio => {
+    querySelectorAllFiltered('audio').forEach(audio => {
         const parent = audio.parentElement;
         const hasTranscriptLink = parent?.querySelector('a[href*="transcript"]') ||
             parent?.textContent.toLowerCase().includes('transcript');
@@ -441,7 +478,7 @@ export function validateMediaAccessibility() {
     });
 
     // Check for embedded media (iframes) without titles
-    document.querySelectorAll('iframe').forEach(iframe => {
+    querySelectorAllFiltered('iframe').forEach(iframe => {
         const title = iframe.getAttribute('title');
         const ariaLabel = iframe.getAttribute('aria-label');
         const ariaLabelledBy = iframe.getAttribute('aria-labelledby');
@@ -473,7 +510,7 @@ export function validateTouchTargets() {
     const minSize = 44; // WCAG 2.1 AA minimum
     const minSizeAAA = 44; // WCAG 2.2 enhanced
 
-    const interactiveElements = document.querySelectorAll(
+    const interactiveElements = querySelectorAllFiltered(
         'a, button, input:not([type="hidden"]), select, textarea, [role="button"], [role="link"], [onclick]'
     );
 
@@ -489,20 +526,20 @@ export function validateTouchTargets() {
         if (width < 24 || height < 24) {
             issues.push(createIssue(
                 'touch-target-too-small',
-                `Interactive element is only ${Math.round(width)}x${Math.round(height)}px (minimum 44x44px recommended)`,
+                'Interactive element size is below recommended minimum',
                 'moderate',
                 [el],
                 ['2.5.5', '2.5.8'],
-                'Touch targets should be at least 44x44 pixels'
+                `Element is only ${Math.round(width)}x${Math.round(height)}px (minimum 44x44px recommended)`
             ));
         } else if (width < minSize || height < minSize) {
             issues.push(createIssue(
                 'touch-target-small',
-                `Interactive element is ${Math.round(width)}x${Math.round(height)}px (44x44px recommended)`,
+                'Interactive element size is small',
                 'minor',
                 [el],
                 ['2.5.8'],
-                'Consider increasing touch target size for better usability'
+                `Element is ${Math.round(width)}x${Math.round(height)}px (44x44px recommended)`
             ));
         }
     });
@@ -521,7 +558,7 @@ export function validateAnimationSafety() {
     const issues = [];
 
     // Check for CSS animations
-    const allElements = document.querySelectorAll('*');
+    const allElements = querySelectorAllFiltered('*');
     allElements.forEach(el => {
         const style = window.getComputedStyle(el);
         const animation = style.animation || style.webkitAnimation;
@@ -546,7 +583,7 @@ export function validateAnimationSafety() {
     });
 
     // Check for animated GIFs
-    document.querySelectorAll('img[src*=".gif"]').forEach(img => {
+    querySelectorAllFiltered('img[src*=".gif"]').forEach(img => {
         issues.push(createIssue(
             'animated-gif',
             'Animated GIF detected - may cause issues for users with vestibular disorders',
@@ -606,7 +643,7 @@ export function validateSemanticStructure() {
     const issues = [];
 
     // Check for tables used for layout
-    document.querySelectorAll('table').forEach(table => {
+    querySelectorAllFiltered('table').forEach(table => {
         const role = table.getAttribute('role');
         const hasHeaders = table.querySelector('th');
         const hasThead = table.querySelector('thead');
@@ -665,7 +702,7 @@ export function validateSemanticStructure() {
     }
 
     // Check for divs with click handlers (should be buttons)
-    document.querySelectorAll('div[onclick], span[onclick]').forEach(el => {
+    querySelectorAllFiltered('div[onclick], span[onclick]').forEach(el => {
         if (!el.getAttribute('role') && !el.getAttribute('tabindex')) {
             issues.push(createIssue(
                 'non-semantic-interactive',
@@ -692,7 +729,7 @@ export function validateTextSpacing() {
     const issues = [];
 
     // Check main text content
-    const textContainers = document.querySelectorAll('p, li, td, dd, h1, h2, h3, h4, h5, h6');
+    const textContainers = querySelectorAllFiltered('p, li, td, dd, h1, h2, h3, h4, h5, h6');
 
     textContainers.forEach(el => {
         const style = window.getComputedStyle(el);
@@ -716,7 +753,7 @@ export function validateTextSpacing() {
     });
 
     // Check for very long paragraphs
-    document.querySelectorAll('p').forEach(p => {
+    querySelectorAllFiltered('p').forEach(p => {
         const text = p.textContent.trim();
         const words = text.split(/\s+/).length;
 
@@ -782,7 +819,7 @@ export function validateLanguage() {
  */
 export function validateFocusAppearance() {
     const issues = [];
-    const focusableElements = document.querySelectorAll(
+    const focusableElements = querySelectorAllFiltered(
         'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
     );
 
@@ -885,5 +922,18 @@ export function runAllCustomValidators() {
         console.warn('Focus appearance validation failed:', e);
     }
 
-    return allIssues;
+    // Deduplicate and group issues by ID
+    const groupedIssues = new Map();
+
+    allIssues.forEach(issue => {
+        if (groupedIssues.has(issue.id)) {
+            const existing = groupedIssues.get(issue.id);
+            // Merge nodes
+            existing.nodes = [...existing.nodes, ...issue.nodes];
+        } else {
+            groupedIssues.set(issue.id, issue);
+        }
+    });
+
+    return Array.from(groupedIssues.values());
 }

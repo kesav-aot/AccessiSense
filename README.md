@@ -16,16 +16,19 @@ AccessiSense is built to make accessibility an everyday part of development inst
 
 ## 🎯 Key Capabilities
 
-* Automated accessibility scanning using **axe-core**
+* Automated accessibility scanning using **axe-core** (with iframe support)
 * AI‑powered issue explanations & **context‑aware code fixes**
-* Visual issue highlighting overlay
+* Visual issue highlighting overlay with **toggle controls**
 * **On-Demand Screenshots**: Capture and report visual evidence of issues
-* Keyboard navigation tester
-* Vision simulator for visual disabilities
-* Automated reporting (HTML, JSON, CSV)
-* Optional hybrid AI engine (Gemini + Groq)
-* Responsive design tester
-* Fully privacy‑first BYOK (Bring Your Own Key) model
+* **Advanced Keyboard Navigation Tester**: 10+ automated checks with scoring
+* **Vision Simulator**: Real-time simulation of 5 visual impairments
+* **Educational Audio Simulator**: Real-time representation of **Screen Reader announcements**
+* **Batch AI Remediation**: Analyze and fix entire categories of issues with one click
+* **AccessiSense CLI**: Headless scanning for **CI/CD integration**
+* **Automated reporting**: HTML, JSON, CSV with keyboard results
+* **Multi-Provider AI Engine**: Gemini, Groq, Bytez, and OpenRouter
+* **Responsive Design Tester**: Real-time layout and touch-target validation
+* **Privacy‑First**: BYOK (Bring Your Own Key) model
 
 ---
 
@@ -34,13 +37,13 @@ AccessiSense is built to make accessibility an everyday part of development inst
 | Feature                  | 🛑 Traditional Tools   | ✅ AccessiSense                                         |
 | ------------------------ | ---------------------- | ------------------------------------------------------ |
 | Detection                | Yes                    | Yes                                                    |
-| **Remediation**          | Generic, static tips   | **AI‑generated, context‑aware code fixes**             |
-| **Explanations**         | Technical jargon       | Plain‑English, human‑readable reasoning                |
-| **Performance**          | Single engine          | **Hybrid AI routing** (Gemini primary → Groq fallback) |
-| **Privacy**              | Often sends full pages | **Only minimal element context is sent**               |
-| **Empathy Tools**        | Rare                   | **Vision simulator built‑in**                          |
-| **Workflow Integration** | Separate UI            | **In‑context sidebar overlay**                         |
-| **Education**            | Limited                | Every issue explains *why it matters to real users*    |
+| **Remediation**          | Generic, static tips   | **Context‑aware fixes from 4+ AI providers**          |
+| **Explanations**         | Technical jargon       | Plain‑English reasoning & impact analysis              |
+| **Performance**          | Single engine          | **Intelligent Routing** (Gemini, Groq, Bytez, OpenRouter) |
+| **Privacy**              | Often sends full pages | **Minimal element context encryption**                 |
+| **Empathy Tools**        | Rare                   | **Vision simulator & accessibility educational mode**  |
+| **Workflow Integration** | Separate UI            | **Persistent FAB & In‑context sidebar**                |
+| **Education**            | Limited                | Explains *why* issues affect real users                |
 
 ---
 
@@ -62,9 +65,9 @@ Powered by `axe-core`:
 A hybrid AI orchestration engine:
 
 * Extracts *only relevant HTML + computed styles* of failing elements
-* **Gemini → Groq fallback model** for speed and reliability
+* **Multi‑Provider Support**: Gemini (Multimodal), Groq (LPU Speed), Bytez (Specialized), OpenRouter (Gateway)
 * Prompt engineering ensures consistent, WCAG‑compliant recommendations
-* Multimodal Gemini allows auto‑alt text generation
+* Multimodal capabilities allow auto‑alt text generation from actual images
 
 ## 3.3 Presentation Layer (UI)
 
@@ -109,15 +112,19 @@ Simulates how users with the following conditions see your site:
 * Achromatopsia
 * Blurred vision / low acuity
 
-## 4.3 ⌨️ Keyboard Testing
+## 4.3 ⌨️ Advanced Keyboard Testing
 
-Automated check includes:
+Automated check includes 10+ categories:
 
-* Focus order
-* Skip link presence
-* Focus traps
-* Missing focus indicators
-* Keyboard‑inaccessible interactive roles
+* **Tab Order**: Logical sequence and sequence analysis
+* **Focus Indicators**: Visual state validation
+* **Keyboard Traps**: Stuck-user detection in modals
+* **Skip Links**: Presence and functionality check
+* **Interactive Elements**: Custom role accessibility
+* **ARIA States**: Validation of expanded/selected states
+* **Live Regions & Scrollable Areas**: Keyboard access to dynamic content
+* **Scoring**: Overall keyboard health score (0-100%)
+* **Rescan**: Run tests multiple times without page reload
 
 ## 4.4 📱 Responsive Accessibility Tester
 
@@ -130,18 +137,48 @@ Checks:
 
 Exports include:
 
-* **HTML** (beautiful stakeholder‑friendly report)
-* **JSON** (for CI/CD pipelines)
-* **CSV** (for PM tracking)
+* **HTML** (Stakeholder‑friendly report with embedded screenshots and keyboard results)
+* **JSON** (Raw data for CI/CD pipelines)
+* **CSV** (Spreadsheet format for team tracking)
 
-Each issue contains:
+## 4.6 🔋 Advanced Power Features (Phase 4)
 
-* Element metadata (tag, id, classes)
-* **Visual Snapshot**: On-demand screenshot of the failing element
-* Accessibility attributes (`role`, `aria*`, `alt`, etc.)
-* Full HTML snippet
-* CSS selector
-* Detailed description
+AccessiSense now includes enterprise-grade automation features:
+
+### 4.6.1 ⚡ Batch AI Remediation
+Stop fixing issues one-by-one. Use **"Fix All"** in any category header to run a batch AI analysis. Review all suggested fixes in a unified modal and apply them instantly to your code.
+
+### 4.6.2 🎧 Educational Audio Simulator
+Click the **"Hear"** button on any issue to listen to exactly how a screen reader would announce that element. Or, enable **"Screen Reader Mode"** to hear announcements in real-time as you hover over any part of the page.
+
+### 4.6.3 🤖 AccessiSense CLI
+Integrate accessibility into your build pipeline. The AccessiSense CLI uses Headless Puppeteer to scan any URL and output structured JSON or human-readable summaries.
+
+```bash
+# Run a headless scan via CLI
+node scripts/accessisense-cli.js https://example.com --json
+```
+
+## 4.7 🌐 Multi-Page Scanner (Add-on)
+
+Perform site-wide accessibility audits by scanning multiple URLs simultaneously:
+
+* **Batch Scanning**: Input a list of URLs for automated sequential auditing.
+* **Consolidated Reporting**: Generates a single unified HTML report containing results from all scanned pages.
+* **WCAG Breakdown**: Detailed conformance statistics across multiple pages.
+
+## 4.7 🔌 AI Service Add-ons (BYOK)
+
+AccessiSense supports a diverse range of AI backends to suit your performance and accuracy needs:
+
+* **Google Gemini Add-on**: Multimodal analysis including image evaluation and alt-text generation.
+* **Groq Add-on**: Ultra-fast LPU inference for near-instant text remediation.
+* **Bytez Add-on**: Access to massive 120B+ parameter models for complex accessibility reasoning.
+* **OpenRouter Add-on**: Gateway to specialized models like Claude 3.5 Sonnet, GPT-4o, and Llama 3.
+
+### 🤖 Supported AI Models (via Add-ons)
+* **Google**: Gemini 1.5 Pro, Gemini 1.5 Flash
+* **Bytez**: GPT-OSS-120B, Qwen 2.5 Coder
 
 ---
 
@@ -156,7 +193,7 @@ Each issue contains:
 
 ## 5.2 Opening the Sidebar
 
-Click the blue floating **AccessiSense** button at bottom‑right of any website.
+Click the blue floating **AccessiSense** button at the **top‑right** of any website. The button is persistent and always accessible.
 
 ## 5.3 Running a Scan
 

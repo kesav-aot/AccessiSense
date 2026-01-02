@@ -1,6 +1,6 @@
-export const generateReport = (issues, keyboardResults = null, aiInsights = null) => {
+export const generateReport = (issues, keyboardResults = null, aiInsights = null, metrics = null) => {
   const timestamp = new Date().toLocaleString();
-  const url = window.location.href;
+  const url = typeof window !== 'undefined' ? window.location.href : 'Multiple Pages';
 
 
 
@@ -24,9 +24,12 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
   // Helper function to escape HTML
   const escapeHtml = (text) => {
     if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
   };
 
   // Helper function to parse element details from HTML string
@@ -198,52 +201,58 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
   let keyboardHtml = '';
   if (keyboardResults) {
     const getStatusBadge = (passed) => passed
-      ? '<span class="badge" style="background: #dcfce7; color: #166534; border: 1px solid #86efac;">PASSED</span>'
-      : '<span class="badge" style="background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;">FAILED</span>';
+      ? '<span class="badge" style="background: #dcfce7; color: #166534; border: 1px solid #86efac; font-size: 0.65rem;">PASSED</span>'
+      : '<span class="badge" style="background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; font-size: 0.65rem;">FAILED</span>';
 
     keyboardHtml = `
       <div class="section-header">
-        <h2>⌨️ Keyboard Navigation Results</h2>
-        <p>Analysis of keyboard accessibility and focus management</p>
+        <h2 style="font-size: 2.5rem; letter-spacing: -0.05em; font-weight: 900; color: #0f172a;">⌨️ Keyboard Compatibility</h2>
+        <p style="font-size: 1.1rem; color: #64748b;">Comprehensive audit of focus management and interactive navigation</p>
       </div>
       
-      <div class="summary-section" style="background: white; border: none; padding-top: 0;">
-        <div class="summary">
-            <div class="card" style="border-left: 4px solid #6366f1;">
-                <h3 style="color: #4f46e5;">${keyboardResults.overallScore}%</h3>
-                <p>Keyboard Score</p>
+      <div class="summary-section" style="background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%); border-radius: 24px; border: 1px solid #bae6fd; margin-bottom: 3rem;">
+        <div class="summary" style="display: flex; justify-content: space-around; padding: 1rem 0;">
+            <div class="card" style="border: none; background: transparent; box-shadow: none;">
+                <h3 style="color: #0369a1; font-size: 4rem;">${keyboardResults.overallScore}%</h3>
+                <p style="color: #0c4a6e; font-weight: 800; letter-spacing: 0.1em;">Overall Compliance</p>
             </div>
-            <div class="card" style="border-left: 4px solid ${keyboardResults.totalIssues === 0 ? '#10b981' : '#ef4444'};">
-                <h3 style="${keyboardResults.totalIssues === 0 ? 'color: #059669;' : 'color: #dc2626;'}">${keyboardResults.totalIssues}</h3>
-                <p>Keyboard Issues</p>
+            <div class="card" style="border: none; background: transparent; box-shadow: none;">
+                <h3 style="${keyboardResults.totalIssues === 0 ? 'color: #059669;' : 'color: #dc2626;'} font-size: 4rem;">${keyboardResults.totalIssues}</h3>
+                <p style="color: ${keyboardResults.totalIssues === 0 ? '#064e3b;' : '#7f1d1d;'} font-weight: 800; letter-spacing: 0.1em;">Accessibility Blockers</p>
             </div>
         </div>
       </div>
 
-      <div class="issue" style="margin-top: 2rem;">
-        <h3 class="issue-title">Detailed Keyboard Tests</h3>
-        <div class="occurrence-details">
-            <div style="display: grid; gap: 1rem;">
-                ${Object.entries(keyboardResults.tests).map(([key, test]) => `
-                    <div style="padding: 1rem; background: #f9fafb; border-radius: 8px; border: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center;">
-                        <div>
-                            <strong style="text-transform: capitalize;">${key.replace(/([A-Z])/g, ' $1').trim()}</strong>
-                            ${test.issues && test.issues.length > 0 ? `<p style="color: #dc2626; font-size: 0.875rem; margin-top: 0.25rem;">${test.issues.length} issues found</p>` : ''}
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.5rem; margin-bottom: 4rem;">
+        ${Object.entries(keyboardResults.tests).map(([key, test]) => `
+          <div style="background: white; border-radius: 20px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+            <header style="background: #f8fafc; padding: 1.25rem; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+              <h4 style="font-size: 1rem; font-weight: 800; color: #1e293b; text-transform: capitalize;">${key.replace(/([A-Z])/g, ' $1').trim()}</h4>
+              ${getStatusBadge(test.passed)}
+            </header>
+            <div style="padding: 1.5rem;">
+              ${test.issues && test.issues.length > 0 ? `
+                <div style="display: flex; flex-direction: column; gap: 1rem;">
+                  ${test.issues.map(issue => `
+                    <div style="background: #fef2f2; border-left: 4px solid #ef4444; padding: 1rem; border-radius: 8px;">
+                      <div style="font-weight: 700; color: #991b1b; font-size: 0.9rem; margin-bottom: 0.25rem;">${escapeHtml(issue.type || 'Detection Error')}</div>
+                      <p style="color: #7f1d1d; font-size: 0.85rem; line-height: 1.5;">${escapeHtml(issue.message)}</p>
+                      ${issue.element ? `
+                        <div style="margin-top: 0.75rem; font-family: monospace; font-size: 0.75rem; color: #ef4444; background: white; padding: 0.5rem; border-radius: 4px; border: 1px solid #fecaca;">
+                          ${escapeHtml(issue.element.selector || issue.element.tagName)}
                         </div>
-                        ${getStatusBadge(test.passed)}
+                      ` : ''}
                     </div>
-                    ${test.issues && test.issues.length > 0 ? `
-                        <div style="margin-left: 1rem; margin-bottom: 1rem; padding-left: 1rem; border-left: 2px solid #fee2e2;">
-                            ${test.issues.map(issue => `
-                                <div style="font-size: 0.875rem; color: #b91c1c; margin-top: 0.5rem;">
-                                    • ${escapeHtml(issue.message)} ${issue.element ? `(${escapeHtml(issue.element.tagName)})` : ''}
-                                </div>
-                            `).join('')}
-                        </div>
-                    ` : ''}
-                `).join('')}
+                  `).join('')}
+                </div>
+              ` : `
+                <div style="text-align: center; color: #059669; font-size: 0.85rem; font-weight: 600;">
+                  ✓ No issues detected in this category.
+                </div>
+              `}
             </div>
-        </div>
+          </div>
+        `).join('')}
       </div>
     `;
   }
@@ -937,6 +946,37 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
 
     ${keyboardResults ? keyboardHtml : ''}
 
+    ${metrics ? `
+    <div class="content">
+      <div class="section-header">
+        <h2>📊 System & Performance Metrics</h2>
+        <p>Technical indicators affecting accessibility and user experience</p>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+          <div class="card" style="text-align: left; padding: 1.5rem; border-left: 4px solid var(--primary); display: block;">
+              <span style="font-size: 0.7rem; font-weight: 800; color: #64748b; text-transform: uppercase;">DOM Complexity</span>
+              <div style="font-size: 1.75rem; font-weight: 900; color: #1e293b; margin-top: 0.25rem;">${metrics.domDepth} levels</div>
+              <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 0.5rem;">Maximum tag depth</p>
+          </div>
+          <div class="card" style="text-align: left; padding: 1.5rem; border-left: 4px solid var(--primary); display: block;">
+              <span style="font-size: 0.7rem; font-weight: 800; color: #64748b; text-transform: uppercase;">Page Load Time</span>
+              <div style="font-size: 1.75rem; font-weight: 900; color: #1e293b; margin-top: 0.25rem;">${Math.round(metrics.loadTime)}ms</div>
+              <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 0.5rem;">Navigation duration</p>
+          </div>
+          <div class="card" style="text-align: left; padding: 1.5rem; border-left: 4px solid var(--primary); display: block;">
+              <span style="font-size: 0.7rem; font-weight: 800; color: #64748b; text-transform: uppercase;">Page Weight</span>
+              <div style="font-size: 1.75rem; font-weight: 900; color: #1e293b; margin-top: 0.25rem;">${Math.round(metrics.pageWeight / 1024)} KB</div>
+              <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 0.5rem;">Resource size</p>
+          </div>
+          <div class="card" style="text-align: left; padding: 1.5rem; border-left: 4px solid var(--primary); display: block;">
+              <span style="font-size: 0.7rem; font-weight: 800; color: #64748b; text-transform: uppercase;">Interactive El.</span>
+              <div style="font-size: 1.75rem; font-weight: 900; color: #1e293b; margin-top: 0.25rem;">${metrics.interactiveElements}</div>
+              <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 0.5rem;">Focusable controls</p>
+          </div>
+      </div>
+    </div>
+    ` : ''}
+
     <div class="content">
       <div class="section-header">
         <h2>📋 Detailed Issue Breakdown</h2>
@@ -959,27 +999,30 @@ export const generateReport = (issues, keyboardResults = null, aiInsights = null
 </body>
 </html>`;
 
-  try {
-    const blob = new Blob([htmlContent], { type: 'text/html; charset=utf-8' });
-    const downloadUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = `accessisense-report-${Date.now()}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(downloadUrl);
-  } catch (error) {
-    console.error('AccessiSense: Failed to generate report', error);
-    alert('Failed to generate report. Please try again.');
+  if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+    try {
+      const blob = new Blob([htmlContent], { type: 'text/html; charset=utf-8' });
+      const downloadUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = `accessisense-report-${Date.now()}.html`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(downloadUrl);
+    } catch (error) {
+      console.error('AccessiSense: Failed to generate report download', error);
+    }
   }
+
+  return htmlContent;
 };
 
-export const exportJson = (issues, keyboardResults = null, aiInsights = null) => {
+export const exportJson = (issues, keyboardResults = null, aiInsights = null, metrics = null) => {
   try {
     const data = {
       timestamp: new Date().toISOString(),
-      url: window.location.href,
+      url: typeof window !== 'undefined' ? window.location.href : 'Multiple Pages',
       totalIssues: issues.length,
       totalOccurrences: issues.reduce((sum, i) => sum + i.nodes.length, 0),
       summary: {
@@ -990,7 +1033,8 @@ export const exportJson = (issues, keyboardResults = null, aiInsights = null) =>
       },
       issues,
       keyboardResults,
-      aiInsights
+      aiInsights,
+      metrics
     };
 
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json; charset=utf-8' });
@@ -1004,7 +1048,9 @@ export const exportJson = (issues, keyboardResults = null, aiInsights = null) =>
     URL.revokeObjectURL(url);
   } catch (error) {
     console.error('AccessiSense: Failed to export JSON', error);
-    alert('Failed to export data. Please try again.');
+    if (typeof window !== 'undefined') {
+      alert('Failed to export data. Please try again.');
+    }
   }
 };
 
