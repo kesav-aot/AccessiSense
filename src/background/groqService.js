@@ -36,6 +36,10 @@ const callGroqAPI = async (prompt, options = {}) => {
         throw new Error('Groq API not initialized');
     }
 
+    // Get selected model from storage, default to llama-3.3-70b-versatile
+    const { groqModel } = await chrome.storage.local.get(['groqModel']);
+    const model = groqModel || 'llama-3.3-70b-versatile';
+
     const completion = await groqClient.chat.completions.create({
         messages: [
             {
@@ -43,7 +47,7 @@ const callGroqAPI = async (prompt, options = {}) => {
                 content: prompt
             }
         ],
-        model: 'llama-3.3-70b-versatile', // Best Groq model for accessibility analysis
+        model: model,
         temperature: options.temperature || 0.7,
         max_tokens: options.maxTokens || 2048
     });
@@ -223,26 +227,5 @@ Format as JSON: {
     }
 };
 
-// Listen for messages from content script
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action === 'groq_analyze_issue') {
-        getExplanationAndFix(request.issue, request.html).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'groq_analyze_page') {
-        analyzePageAccessibility(request.violations, request.pageContext).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'groq_detect_patterns') {
-        detectPatterns(request.violations).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'groq_prioritize_issues') {
-        prioritizeIssues(request.violations).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'set_groq_api_key') {
-        initializeGroq(request.apiKey);
-        sendResponse({ success: true });
-    }
-});
+// NOTE: Message listener removed - all routing handled by unifiedAIService.js
+// This prevents duplicate message handlers and race conditions

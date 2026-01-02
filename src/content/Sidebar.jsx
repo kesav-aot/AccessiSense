@@ -19,6 +19,8 @@ import { runKeyboardTest } from './KeyboardTester.js';
 import ResponsivenessTester from './ResponsivenessTester';
 import { saveScanToHistory, getScanHistory, clearScanHistory } from '../utils/storage';
 import SimulationPanel from './SimulationPanel';
+import { ScreenReaderSimulator } from './ScreenReaderSimulator';
+import { Volume2, VolumeX } from 'lucide-react';
 
 const Sidebar = () => {
     const [issues, setIssues] = useState([]);
@@ -51,9 +53,22 @@ const Sidebar = () => {
     const [viewMode, setViewMode] = useState('issues'); // 'issues' | 'responsiveness' | 'history' | 'simulation'
     const [expandedCategories, setExpandedCategories] = useState({});
     const [issueScreenshots, setIssueScreenshots] = useState({}); // Map of issueId -> base64 string
+    const [fabPosition, setFabPosition] = useState({ top: 24, right: 24 });
+    const [isDragging, setIsDragging] = useState(false);
+    const [metrics, setMetrics] = useState(null);
 
     // Simulation
     const [activeSimulation, setActiveSimulation] = useState(null);
+
+    // Batch Processing
+    const [batchStatus, setBatchStatus] = useState(null); // { category, current, total }
+    const [batchResults, setBatchResults] = useState([]);
+    const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+
+    // Screen Reader Simulation
+    const [screenReaderEnabled, setScreenReaderEnabled] = useState(false);
+    const [simulator] = useState(() => new ScreenReaderSimulator());
+    const [isSpeaking, setIsSpeaking] = useState(false);
 
     // Inject SVG filters for color blindness
     useEffect(() => {
@@ -87,7 +102,7 @@ const Sidebar = () => {
         };
     }, []);
 
-    // Apply simulation
+    // Simulation
     useEffect(() => {
         const html = document.documentElement;
 
@@ -106,6 +121,24 @@ const Sidebar = () => {
             html.style.filter = '';
         };
     }, [activeSimulation]);
+
+    // Screen Reader hover listener
+    useEffect(() => {
+        if (!screenReaderEnabled) return;
+
+        const handleHover = (e) => {
+            // Avoid speaking the sidebar itself
+            if (e.target.closest('.accessisense-sidebar-root')) return;
+
+            // Debounce or only speak once per element hover
+            if (e.target.dataset.lastSpoken === e.target.id) return;
+
+            simulator.speakElement(e.target);
+        };
+
+        document.addEventListener('mouseover', handleHover);
+        return () => document.removeEventListener('mouseover', handleHover);
+    }, [screenReaderEnabled, simulator]);
 
     const handleToggleSimulation = (simId) => {
         setActiveSimulation(simId === activeSimulation ? null : simId);
@@ -145,13 +178,15 @@ const Sidebar = () => {
         clearHighlights();
 
         // Pass WCAG configuration to scanner
-        const violations = await runScan({
+        const scanResult = await runScan({
             levels: wcagLevels,
             version: wcagVersion,
             includeBestPractices
         });
 
+        const violations = scanResult.issues || [];
         setIssues(violations);
+        setMetrics(scanResult.metrics);
         saveScanToHistory(violations).then(setScanHistory);
         if (highlightsVisible) {
             highlightIssues(violations);
@@ -190,7 +225,8 @@ const Sidebar = () => {
             const response = await chrome.runtime.sendMessage({
                 action: 'analyze_page',
                 violations,
-                pageContext
+                pageContext,
+                keyboardResults // Pass existing keyboard results if any
             });
 
             if (response && !response.error) {
@@ -207,12 +243,15 @@ const Sidebar = () => {
 
     // Load WCAG preferences from storage
     useEffect(() => {
-        chrome.storage.local.get(['wcagPreferences'], (result) => {
+        chrome.storage.local.get(['wcagPreferences', 'fabPosition'], (result) => {
             if (result.wcagPreferences) {
                 setWcagLevels(result.wcagPreferences.levels || ['wcag-aa']);
                 setWcagVersion(result.wcagPreferences.version || '2.1');
-                setIncludeBestPractices(result.wcagPreferences.includeBestPractices !== false);
+                setIncludeBestPractices(result.wcagPreferences.bestPractices ?? true);
                 setShowEducation(result.wcagPreferences.showEducation !== false);
+            }
+            if (result.fabPosition) {
+                setFabPosition(result.fabPosition);
             }
         });
     }, []);
@@ -259,19 +298,76 @@ const Sidebar = () => {
 
     useEffect(() => {
         const messageListener = (request, sender, sendResponse) => {
-            console.log('Sidebar received message:', request.action);
             if (request.action === 'toggle_sidebar') {
                 setIsVisible(true);
                 setIsOpen(true);
-                handleScan();
+                // Scan will be triggered by the isVisible useEffect below
                 sendResponse({ success: true });
                 return true;
             } else if (request.action === 'run_scan') {
                 // Run scan and return results without showing UI
-                runScan({ levels: wcagLevels, version: wcagVersion, includeBestPractices }).then(violations => {
-                    sendResponse({ issues: violations });
+                runScan({ levels: wcagLevels, version: wcagVersion, includeBestPractices }).then(async (scanResult) => {
+                    const violations = scanResult.issues || [];
+                    const metrics = scanResult.metrics;
+                    const environment = scanResult.environment;
+
+                    // If screenshots are requested, capture them for each issue's first node
+                    if (request.includeScreenshots) {
+                        const violationsWithScreenshots = await Promise.all(violations.map(async (issue) => {
+                            if (issue.nodes && issue.nodes.length > 0) {
+                                try {
+                                    const screenshot = await captureNodeScreenshot(issue.nodes[0].target[0]);
+                                    if (screenshot) {
+                                        issue.nodes[0].screenshot = screenshot;
+                                    }
+                                } catch (e) { }
+                            }
+                            return issue;
+                        }));
+                        sendResponse({
+                            issues: violationsWithScreenshots,
+                            metrics,
+                            environment
+                        });
+                    } else {
+                        sendResponse({
+                            issues: violations,
+                            metrics,
+                            environment
+                        });
+                    }
                 });
-                return true; // Keep message channel open for async response
+                return true;
+            } else if (request.action === 'run_keyboard_test') {
+                // Run keyboard test and return results
+                runKeyboardTest().then(results => {
+                    sendResponse({ results });
+                }).catch(err => {
+                    sendResponse({ error: err.message });
+                });
+                return true;
+            } else if (request.action === 'run_ai_analysis') {
+                // Run AI analysis for current page and return results
+                // We need to pass the issues from the caller or run a scan first
+                const scanTask = request.issues ? Promise.resolve({ issues: request.issues }) :
+                    runScan({ levels: wcagLevels, version: wcagVersion, includeBestPractices });
+
+                scanTask.then(scanResult => {
+                    const violations = scanResult.issues || [];
+                    chrome.runtime.sendMessage({
+                        action: 'analyze_page',
+                        violations,
+                        keyboardResults: request.keyboardResults, // Pass keyboard metadata to AI
+                        pageContext: {
+                            url: window.location.href,
+                            title: document.title,
+                            metrics: scanResult.metrics || metrics
+                        }
+                    }, (response) => {
+                        sendResponse({ insights: response });
+                    });
+                });
+                return true;
             }
             return false;
         };
@@ -286,17 +382,52 @@ const Sidebar = () => {
         }
     }, [isVisible]);
 
+    const handleBatchFix = async (category) => {
+        const issuesToFix = category.issues;
+        setBatchStatus({ name: category.name, current: 0, total: issuesToFix.length });
+        setBatchResults([]);
+
+        const results = [];
+        for (let i = 0; i < issuesToFix.length; i++) {
+            const issue = issuesToFix[i];
+            setBatchStatus(prev => ({ ...prev, current: i + 1 }));
+
+            try {
+                // Get HTML context
+                const node = issue.nodes[0];
+                const element = document.querySelector(node.target[0]);
+                const html = element ? element.outerHTML : '<!-- Element not found -->';
+
+                const response = await new Promise((resolve) => {
+                    chrome.runtime.sendMessage({
+                        action: 'analyze_issue',
+                        issue,
+                        html
+                    }, resolve);
+                });
+
+                results.push({ issue, response, success: !!(response && !response.error) });
+            } catch (error) {
+                results.push({ issue, error: error.message, success: false });
+            }
+        }
+
+        setBatchResults(results);
+        setBatchStatus(null);
+        setIsBatchModalOpen(true);
+    };
+
     const handleExplain = async (issue) => {
         setSelectedIssue(issue);
         setAiLoading(true);
         setAiResponse(null);
 
-        // Get HTML context (simplified)
-        const node = issue.nodes[0];
-        const element = document.querySelector(node.target[0]);
-        const html = element ? element.outerHTML : '<!-- Element not found -->';
-
         try {
+            // Get HTML context
+            const node = issue.nodes[0];
+            const element = document.querySelector(node.target[0]);
+            const html = element ? element.outerHTML : '<!-- Element not found -->';
+
             chrome.runtime.sendMessage({
                 action: 'analyze_issue',
                 issue,
@@ -321,9 +452,18 @@ const Sidebar = () => {
                 setAiLoading(false);
             });
         } catch (error) {
-            console.error('Failed to send message:', error);
-            setAiResponse({ error: 'Failed to connect to AI service. Please refresh the page and try again.' });
+            console.error('Explanation failed:', error);
             setAiLoading(false);
+            setAiResponse({ error: 'Failed to connect to AI service. Please check your internet connection and API key.' });
+        }
+    };
+
+    const handleHearElement = (issue) => {
+        const element = document.querySelector(issue.nodes[0].target[0]);
+        if (element) {
+            setIsSpeaking(true);
+            simulator.speakElement(element);
+            setTimeout(() => setIsSpeaking(false), 2000);
         }
     };
 
@@ -337,7 +477,7 @@ const Sidebar = () => {
 
         if (element && element.tagName === 'IMG') {
             try {
-                // Fetch image and convert to base64
+                // Try direct fetch first (works for same-origin images)
                 const response = await fetch(element.src);
                 const blob = await response.blob();
                 const reader = new FileReader();
@@ -364,8 +504,51 @@ const Sidebar = () => {
                 };
                 reader.readAsDataURL(blob);
             } catch (e) {
-                setAiResponse({ error: 'Could not access image data (CORS restriction). Try a local image or one on the same domain.' });
-                setAiLoading(false);
+                // CORS FALLBACK: Use chrome.tabs.captureVisibleTab to screenshot the image
+                console.log('Direct fetch failed (likely CORS), trying screenshot fallback...');
+                try {
+                    const rect = element.getBoundingClientRect();
+
+                    // Capture the visible tab
+                    chrome.runtime.sendMessage({
+                        action: 'capture_screenshot',
+                        rect: {
+                            x: rect.x,
+                            y: rect.y,
+                            width: rect.width,
+                            height: rect.height
+                        }
+                    }, (response) => {
+                        if (response && response.imageBase64) {
+                            // Send the captured image for alt-text generation
+                            chrome.runtime.sendMessage({
+                                action: 'generate_alt_text',
+                                imageBase64: response.imageBase64
+                            }, (altResponse) => {
+                                if (altResponse) {
+                                    setAiResponse({
+                                        ...altResponse,
+                                        note: 'Generated from screenshot (CORS fallback)'
+                                    });
+                                } else {
+                                    setAiResponse({ error: 'Failed to generate alt text from screenshot.' });
+                                }
+                                setAiLoading(false);
+                            });
+                        } else {
+                            setAiResponse({
+                                error: 'Could not access image data (CORS restriction). Screenshot fallback also failed.'
+                            });
+                            setAiLoading(false);
+                        }
+                    });
+                } catch (screenshotError) {
+                    console.error('Screenshot fallback failed:', screenshotError);
+                    setAiResponse({
+                        error: 'Could not access image data (CORS restriction). Try a local image or one on the same domain.'
+                    });
+                    setAiLoading(false);
+                }
             }
         } else {
             setAiResponse({ error: 'Target is not an image.' });
@@ -432,14 +615,35 @@ const Sidebar = () => {
                 element.style.outline = originalBorder;
             }, 2000);
 
-            // Close modal and refresh scan
-            setSelectedIssue(null);
-            handleScan();
+            // Trigger a rescan to update counts unless skipped
+            if (!remediation.skipRescan) {
+                setTimeout(() => {
+                    handleScan();
+                }, 500);
+            }
+
+            return true;
 
         } catch (error) {
-            console.error('Failed to apply fix:', error);
+            console.error('Failed to apply remediation:', error);
             alert('Failed to apply fix automatically. Please try manually.');
+            return false;
         }
+    };
+
+    const handleApplyAllBatch = async () => {
+        const readyResults = batchResults.filter(r => r.success && r.response.remediation);
+        if (readyResults.length === 0) return;
+
+        for (const result of readyResults) {
+            applyRemediation({ ...result.response.remediation, skipRescan: true }, result.issue);
+            // Small delay between programmatic changes to avoid race conditions
+            await new Promise(r => setTimeout(r, 100));
+        }
+
+        // Close modal and show final rescan is happening
+        setIsBatchModalOpen(false);
+        handleScan();
     };
 
     const applyAltText = (text, issue) => {
@@ -455,17 +659,57 @@ const Sidebar = () => {
     // Always show FAB when extension is active
     const renderFAB = () => {
         if (isOpen) return null;
+
+        const handleMouseDown = (e) => {
+            if (e.button !== 0) return; // Only left click
+            setIsDragging(true);
+
+            const handleMouseMove = (mmE) => {
+                const newTop = Math.max(10, Math.min(window.innerHeight - 80, mmE.clientY - 30));
+                const newRight = Math.max(10, Math.min(window.innerWidth - 80, window.innerWidth - mmE.clientX - 30));
+                setFabPosition({ top: newTop, right: newRight });
+            };
+
+            const handleMouseUp = () => {
+                setIsDragging(false);
+                window.removeEventListener('mousemove', handleMouseMove);
+                window.removeEventListener('mouseup', handleMouseUp);
+                // Persist position
+                setFabPosition(prev => {
+                    chrome.storage.local.set({ fabPosition: prev });
+                    return prev;
+                });
+            };
+
+            window.addEventListener('mousemove', handleMouseMove);
+            window.addEventListener('mouseup', handleMouseUp);
+        };
+
         return (
             <div
-                className="fixed top-6 right-6 z-[100000] flex items-center gap-3 group pointer-events-auto"
-                style={{ position: 'fixed', top: '24px', right: '24px', zIndex: 2147483647, display: 'flex', alignItems: 'center', gap: '12px' }}
+                className="fixed z-[100000] flex items-center gap-3 group pointer-events-auto select-none"
+                onMouseDown={handleMouseDown}
+                style={{
+                    position: 'fixed',
+                    top: `${fabPosition.top}px`,
+                    right: `${fabPosition.right}px`,
+                    zIndex: 2147483647,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    cursor: isDragging ? 'grabbing' : 'grab'
+                }}
             >
                 <span className="bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none">
-                    Open AccessiSense
+                    {isDragging ? 'Dragging...' : 'Open AccessiSense'}
                 </span>
                 <button
-                    onClick={() => setIsOpen(true)}
+                    onClick={(e) => {
+                        if (isDragging) return;
+                        setIsOpen(true);
+                    }}
                     className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-4 rounded-full shadow-2xl hover:shadow-blue-500/50 hover:scale-110 transition-all duration-300 relative"
+                    aria-label="Open AccessiSense"
                     style={{
                         background: 'linear-gradient(to right, #2563eb, #4f46e5)',
                         color: 'white',
@@ -473,7 +717,7 @@ const Sidebar = () => {
                         borderRadius: '9999px',
                         boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
                         border: 'none',
-                        cursor: 'pointer',
+                        cursor: isDragging ? 'grabbing' : 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center'
@@ -510,6 +754,7 @@ const Sidebar = () => {
                         <button
                             onClick={() => setIsOpen(false)}
                             className="p-2 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+                            aria-label="Close Sidebar"
                         >
                             <X size={20} />
                         </button>
@@ -519,6 +764,8 @@ const Sidebar = () => {
                     <div className="px-3 py-2 bg-white border-b border-slate-100 grid grid-cols-4 gap-1">
                         <button
                             onClick={() => setViewMode('issues')}
+                            aria-label="Issues View"
+                            aria-pressed={viewMode === 'issues'}
                             className={`py-2 px-1 rounded-lg text-[10px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${viewMode === 'issues'
                                 ? 'bg-blue-50 text-blue-600 border border-blue-100'
                                 : 'text-slate-500 hover:bg-slate-50 border border-transparent'
@@ -529,6 +776,8 @@ const Sidebar = () => {
                         </button>
                         <button
                             onClick={() => setViewMode('responsiveness')}
+                            aria-label="Responsiveness testing view"
+                            aria-pressed={viewMode === 'responsiveness'}
                             className={`py-2 px-1 rounded-lg text-[10px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${viewMode === 'responsiveness'
                                 ? 'bg-blue-50 text-blue-600 border border-blue-100'
                                 : 'text-slate-500 hover:bg-slate-50 border border-transparent'
@@ -539,6 +788,8 @@ const Sidebar = () => {
                         </button>
                         <button
                             onClick={() => setViewMode('history')}
+                            aria-label="Scan history view"
+                            aria-pressed={viewMode === 'history'}
                             className={`py-2 px-1 rounded-lg text-[10px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${viewMode === 'history'
                                 ? 'bg-blue-50 text-blue-600 border border-blue-100'
                                 : 'text-slate-500 hover:bg-slate-50 border border-transparent'
@@ -549,6 +800,8 @@ const Sidebar = () => {
                         </button>
                         <button
                             onClick={() => setViewMode('simulation')}
+                            aria-label="Vision simulation view"
+                            aria-pressed={viewMode === 'simulation'}
                             className={`py-2 px-1 rounded-lg text-[10px] font-bold flex flex-col items-center justify-center gap-1 transition-all ${viewMode === 'simulation'
                                 ? 'bg-blue-50 text-blue-600 border border-blue-100'
                                 : 'text-slate-500 hover:bg-slate-50 border border-transparent'
@@ -574,6 +827,7 @@ const Sidebar = () => {
                                 <button
                                     onClick={() => clearScanHistory().then(setScanHistory)}
                                     className="text-xs text-red-500 hover:text-red-700 flex items-center gap-1"
+                                    aria-label="Clear scan history"
                                     disabled={scanHistory.length === 0}
                                 >
                                     <Trash2 size={12} />
@@ -630,6 +884,8 @@ const Sidebar = () => {
                                     <button
                                         onClick={() => setShowEducation(!showEducation)}
                                         className="p-1 rounded-full hover:bg-white/50 text-blue-600 transition-colors"
+                                        aria-label="Show WCAG compliance information"
+                                        aria-expanded={showEducation}
                                         title="Learn about WCAG levels"
                                     >
                                         <Info size={14} />
@@ -672,6 +928,8 @@ const Sidebar = () => {
                                 <div className="mt-2 flex items-center gap-2">
                                     <button
                                         onClick={toggleBestPractices}
+                                        aria-pressed={includeBestPractices}
+                                        aria-label="Include Best Practices toggle"
                                         className={`flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-all border-2 flex items-center justify-center gap-2 ${includeBestPractices
                                             ? 'bg-white shadow-md border-emerald-500 text-emerald-700'
                                             : 'bg-white/50 border-slate-200 text-slate-500 hover:border-slate-300'
@@ -741,6 +999,7 @@ const Sidebar = () => {
                             <div className="px-5 py-3 bg-slate-50 border-b border-slate-100 flex gap-2">
                                 <button
                                     onClick={toggleHighlights}
+                                    aria-label={highlightsVisible ? 'Hide highlights' : 'Show highlights'}
                                     className={`flex-1 p-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${highlightsVisible
                                         ? 'bg-yellow-500 text-white shadow-md shadow-yellow-500/30 hover:bg-yellow-600'
                                         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -763,6 +1022,21 @@ const Sidebar = () => {
                                 </select>
                             </div>
 
+                            {/* Screen Reader Simulation Toggle */}
+                            <div className="px-5 py-3 bg-white border-b border-slate-100">
+                                <button
+                                    onClick={() => setScreenReaderEnabled(!screenReaderEnabled)}
+                                    aria-pressed={screenReaderEnabled}
+                                    className={`w-full p-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 ${screenReaderEnabled
+                                        ? 'bg-purple-600 text-white shadow-md shadow-purple-500/30'
+                                        : 'bg-white text-slate-600 border border-slate-200'
+                                        } `}
+                                >
+                                    {screenReaderEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                                    {screenReaderEnabled ? 'Screen Reader: ON (Hover mode)' : 'Simulate Screen Reader'}
+                                </button>
+                            </div>
+
                             {/* AI Insights Panel */}
                             {(showAiInsights || aiInsights) && (
                                 <div className="mx-5 mt-4 mb-2 bg-gradient-to-br from-indigo-50 to-purple-50 p-4 rounded-xl border border-indigo-100">
@@ -774,6 +1048,8 @@ const Sidebar = () => {
                                         <button
                                             onClick={() => setShowAiInsights(!showAiInsights)}
                                             className="text-indigo-400 hover:text-indigo-600"
+                                            aria-label="Toggle AI insights panel"
+                                            aria-expanded={showAiInsights}
                                         >
                                             {showAiInsights ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                                         </button>
@@ -854,6 +1130,7 @@ const Sidebar = () => {
                                     <button
                                         onClick={handleKeyboardTest}
                                         disabled={keyboardLoading}
+                                        aria-label="Run keyboard navigation tests"
                                         className="w-full bg-white border border-slate-300 text-slate-700 py-2 px-4 rounded-lg text-xs font-bold hover:bg-slate-50 hover:border-slate-400 transition-all flex items-center justify-center gap-2"
                                     >
                                         {keyboardLoading ? (
@@ -904,12 +1181,24 @@ const Sidebar = () => {
                                                     </div>
                                                 </div>
 
-                                                <button
-                                                    onClick={() => setShowKeyboardResults(false)}
-                                                    className="w-full text-xs text-slate-500 hover:text-slate-700 underline mt-2"
-                                                >
-                                                    Close Results
-                                                </button>
+                                                <div className="flex gap-2 mt-3">
+                                                    <button
+                                                        onClick={handleKeyboardTest}
+                                                        disabled={keyboardLoading}
+                                                        aria-label="Re-run keyboard test"
+                                                        className="flex-1 bg-blue-50 text-blue-600 border border-blue-100 py-1.5 px-3 rounded-lg text-xs font-bold hover:bg-blue-100 transition-all flex items-center justify-center gap-1.5"
+                                                    >
+                                                        <RefreshCw size={12} className={keyboardLoading ? "animate-spin" : ""} />
+                                                        Re-run Test
+                                                    </button>
+                                                    <button
+                                                        onClick={() => setShowKeyboardResults(false)}
+                                                        aria-label="Close keyboard results"
+                                                        className="flex-1 bg-white border border-slate-200 text-slate-500 py-1.5 px-3 rounded-lg text-xs font-bold hover:bg-slate-50 hover:text-slate-700 transition-all"
+                                                    >
+                                                        Close
+                                                    </button>
+                                                </div>
                                             </>
                                         ) : null}
                                     </div>
@@ -937,8 +1226,9 @@ const Sidebar = () => {
                                                         screenshot: idx === 0 ? issueScreenshots[issue.id] : null
                                                     }))
                                                 }));
-                                                generateReport(issuesWithScreenshots, keyboardResults, aiInsights);
+                                                generateReport(issuesWithScreenshots, keyboardResults, aiInsights, metrics);
                                             }}
+                                            aria-label="Export HTML Report"
                                             title="Export HTML Report"
                                             disabled={issues.length === 0 && !keyboardResults && !aiInsights}
                                             className="p-2.5 bg-white text-slate-600 rounded-lg shadow-sm border border-slate-100 hover:bg-slate-50 hover:text-blue-600 hover:border-blue-100 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -946,7 +1236,8 @@ const Sidebar = () => {
                                             <FileText size={18} />
                                         </button>
                                         <button
-                                            onClick={() => exportJson(issues, keyboardResults, aiInsights)}
+                                            onClick={() => exportJson(issues, keyboardResults, aiInsights, metrics)}
+                                            aria-label="Export JSON Data"
                                             title="Export JSON Data"
                                             disabled={issues.length === 0 && !keyboardResults && !aiInsights}
                                             className="p-2.5 bg-white text-slate-600 rounded-lg shadow-sm border border-slate-100 hover:bg-slate-50 hover:text-blue-600 hover:border-blue-100 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -955,6 +1246,7 @@ const Sidebar = () => {
                                         </button>
                                         <button
                                             onClick={() => exportCSV(issues)}
+                                            aria-label="Export CSV Data"
                                             title="Export CSV Data"
                                             disabled={issues.length === 0}
                                             className="p-2.5 bg-white text-slate-600 rounded-lg shadow-sm border border-slate-100 hover:bg-slate-50 hover:text-blue-600 hover:border-blue-100 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -964,6 +1256,7 @@ const Sidebar = () => {
                                         <button
                                             onClick={handleScan}
                                             disabled={loading}
+                                            aria-label="Rescan Page"
                                             title="Rescan Page"
                                             className="p-2.5 bg-blue-600 text-white rounded-lg shadow-lg shadow-blue-500/30 hover:bg-blue-700 hover:shadow-blue-600/40 transition-all disabled:opacity-70"
                                         >
@@ -995,21 +1288,42 @@ const Sidebar = () => {
                                             <div key={category.id} className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
                                                 <button
                                                     onClick={() => toggleCategory(category.id)}
+                                                    aria-expanded={expandedCategories[category.id]}
+                                                    aria-label={`Toggle ${category.name} issues category`}
                                                     className="w-full flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100 transition-colors"
                                                 >
                                                     <div className="flex items-center gap-2">
-                                                        {/* Icon placeholder - Lucide icons don't map directly from strings easily without a map, using category.icon name if possible or generic */}
-                                                        <span className="text-slate-500">
-                                                            {/* We can map icons here if needed, or just use text */}
-                                                        </span>
                                                         <span className="text-sm font-bold text-slate-700">{category.name}</span>
                                                         <span className="text-xs bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-bold">
                                                             {category.issues.length}
                                                         </span>
+                                                        {category.issues.length > 1 && (
+                                                            <button
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleBatchFix(category);
+                                                                }}
+                                                                disabled={batchStatus !== null}
+                                                                className="ml-2 text-[10px] bg-indigo-600 text-white px-2 py-1 rounded hover:bg-indigo-700 font-bold transition-all flex items-center gap-1 shadow-sm"
+                                                                aria-label={`AI Fix all ${category.issues.length} ${category.name} issues`}
+                                                            >
+                                                                {batchStatus?.name === category.name ? (
+                                                                    <>
+                                                                        <RefreshCw size={10} className="animate-spin" />
+                                                                        {batchStatus.current}/{batchStatus.total}
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <Sparkles size={10} />
+                                                                        Fix All
+                                                                    </>
+                                                                )}
+                                                            </button>
+                                                        )}
                                                     </div>
                                                     <ChevronDown
                                                         size={16}
-                                                        className={`text - slate - 400 transition - transform duration - 300 ${expandedCategories[category.id] ? 'rotate-180' : ''} `}
+                                                        className={`text-slate-400 transition-transform duration-300 ${expandedCategories[category.id] ? 'rotate-180' : ''}`}
                                                     />
                                                 </button>
 
@@ -1045,13 +1359,23 @@ const Sidebar = () => {
                                                                         <button
                                                                             onClick={() => handleCaptureScreenshot(issue)}
                                                                             className="text-[10px] bg-slate-100 text-slate-600 px-2 py-1 rounded hover:bg-slate-200 font-bold transition-colors flex items-center gap-1"
+                                                                            aria-label={`Capture screenshot for ${issue.id}`}
                                                                             title="Capture screenshot of issue"
                                                                         >
                                                                             <Camera size={10} />
                                                                             Snap
                                                                         </button>
                                                                         <button
+                                                                            onClick={() => handleHearElement(issue)}
+                                                                            aria-label={`Hear how element for ${issue.id} is announced`}
+                                                                            className="text-[10px] bg-slate-100 text-slate-600 px-2 py-1 rounded hover:bg-slate-200 font-bold transition-colors flex items-center gap-1"
+                                                                        >
+                                                                            <Volume2 size={10} className={isSpeaking ? 'animate-pulse' : ''} />
+                                                                            Hear
+                                                                        </button>
+                                                                        <button
                                                                             onClick={() => handleExplain(issue)}
+                                                                            aria-label={`Get AI explanation and fix for ${issue.id}`}
                                                                             className="text-[10px] bg-blue-50 text-blue-600 px-2 py-1 rounded hover:bg-blue-100 font-bold transition-colors flex items-center gap-1"
                                                                         >
                                                                             <Sparkles size={10} />
@@ -1060,6 +1384,7 @@ const Sidebar = () => {
                                                                         {issue.id === 'image-alt' && (
                                                                             <button
                                                                                 onClick={() => handleGenerateAltText(issue)}
+                                                                                aria-label="Generate AI alt text suggestions"
                                                                                 className="text-[10px] bg-purple-50 text-purple-600 px-2 py-1 rounded hover:bg-purple-100 font-bold transition-colors flex items-center gap-1"
                                                                             >
                                                                                 <Wand2 size={10} />
@@ -1155,6 +1480,7 @@ const Sidebar = () => {
                                 </h3>
                                 <button
                                     onClick={() => setSelectedIssue(null)}
+                                    aria-label="Close modal"
                                     style={{
                                         padding: '8px',
                                         borderRadius: '50%',
@@ -1287,6 +1613,7 @@ const Sidebar = () => {
                                                     </pre>
                                                     <button
                                                         onClick={() => navigator.clipboard.writeText(aiResponse.fix)}
+                                                        aria-label="Copy code to clipboard"
                                                         style={{
                                                             position: 'absolute',
                                                             top: '8px',
@@ -1306,6 +1633,7 @@ const Sidebar = () => {
                                                 {aiResponse.remediation && (
                                                     <button
                                                         onClick={() => applyRemediation(aiResponse.remediation, selectedIssue)}
+                                                        aria-label="Apply programmatic fix to page"
                                                         style={{
                                                             marginTop: '12px',
                                                             width: '100%',
@@ -1352,8 +1680,9 @@ const Sidebar = () => {
                                                                 gap: '8px'
                                                             }}
                                                         >
-                                                            <div
+                                                            <button
                                                                 onClick={() => navigator.clipboard.writeText(opt)}
+                                                                aria-label={`Copy suggested alt text: ${opt}`}
                                                                 style={{
                                                                     flex: 1,
                                                                     display: 'flex',
@@ -1364,7 +1693,9 @@ const Sidebar = () => {
                                                                     border: '1px solid #e9d5ff',
                                                                     borderRadius: '10px',
                                                                     cursor: 'pointer',
-                                                                    transition: 'all 0.2s'
+                                                                    textAlign: 'left',
+                                                                    transition: 'all 0.2s',
+                                                                    borderStyle: 'solid'
                                                                 }}
                                                             >
                                                                 <span style={{
@@ -1383,9 +1714,10 @@ const Sidebar = () => {
                                                                     {i + 1}
                                                                 </span>
                                                                 <p style={{ fontSize: '0.875rem', color: '#581c87', lineHeight: 1.5 }}>{opt}</p>
-                                                            </div>
+                                                            </button>
                                                             <button
                                                                 onClick={() => applyAltText(opt, selectedIssue)}
+                                                                aria-label={`Apply alt text: ${opt}`}
                                                                 style={{
                                                                     padding: '12px',
                                                                     backgroundColor: '#7c3aed',
@@ -1431,8 +1763,111 @@ const Sidebar = () => {
                     </div>
                 )
             }
+            {/* Batch Results Modal */}
+            {
+                isBatchModalOpen && (
+                    <div
+                        className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4"
+                        style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 2147483647, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(12px)', pointerEvents: 'auto' }}
+                    >
+                        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-slideUp" style={{ maxWidth: '42rem', width: '100%', height: 'auto', maxHeight: '90vh', backgroundColor: 'white', borderRadius: '20px', display: 'flex', flexDirection: 'column' }}>
+                            <div className="p-6 bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex justify-between items-center" style={{ padding: '24px', background: 'linear-gradient(to right, #4f46e5, #9333ea)', color: 'white' }}>
+                                <div>
+                                    <h2 className="text-xl font-extrabold flex items-center gap-2">
+                                        <Sparkles size={24} />
+                                        Batch AI Fix Results
+                                    </h2>
+                                    <p className="text-indigo-100 text-xs mt-1 font-medium">Successfully analyzed {batchResults.filter(r => r.success).length} out of {batchResults.length} issues</p>
+                                </div>
+                                <button
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setIsBatchModalOpen(false);
+                                    }}
+                                    className="p-2 hover:bg-white/20 rounded-full transition-colors"
+                                    aria-label="Close batch results"
+                                    style={{ border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}
+                                >
+                                    <X size={24} />
+                                </button>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50" style={{ flex: 1, overflowY: 'auto', padding: '24px', backgroundColor: '#f8fafc' }}>
+                                {batchResults.map((result, idx) => (
+                                    <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm" style={{ backgroundColor: 'white', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                                        <div className="flex justify-between items-start mb-3">
+                                            <div className="space-y-1">
+                                                <span className="text-[10px] font-mono text-slate-400">{result.issue.id}</span>
+                                                <h4 className="text-sm font-bold text-slate-800">{result.issue.help}</h4>
+                                            </div>
+                                            {result.success ? (
+                                                <span className="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">READY</span>
+                                            ) : (
+                                                <span className="text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold">FAILED</span>
+                                            )}
+                                        </div>
+
+                                        {result.success ? (
+                                            <div className="space-y-3">
+                                                <div className="bg-indigo-50 p-3 rounded-lg border border-indigo-100">
+                                                    <p className="text-xs text-indigo-900 border-l-2 border-indigo-300 pl-3">{result.response.explanation}</p>
+                                                </div>
+                                                {result.response.remediation && (
+                                                    <button
+                                                        onClick={() => applyRemediation(result.response.remediation, result.issue)}
+                                                        className="w-full flex items-center justify-center gap-2 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 transition-all shadow-md active:scale-95"
+                                                        style={{ width: '100%', display: 'flex', alignItems: 'center', justifyCenter: 'center', gap: '8px', padding: '8px', backgroundColor: '#4f46e5', color: 'white', borderRadius: '8px', border: 'none', fontWeight: 700, cursor: 'pointer' }}
+                                                    >
+                                                        <Wand2 size={14} />
+                                                        Apply Automated Fix
+                                                    </button>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <div className="bg-red-50 p-3 rounded-lg border border-red-100">
+                                                <p className="text-xs text-red-600">Failed to analyze: {result.error || result.response?.error || 'Unknown error'}</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="p-4 bg-white border-t border-slate-100 flex justify-end gap-3" style={{ padding: '16px', borderTop: '1px solid #f1f5f9', display: 'flex', gap: '12px', justifyContent: 'end' }}>
+                                <button
+                                    onClick={() => setIsBatchModalOpen(false)}
+                                    className="px-4 py-2 bg-slate-100 text-slate-600 rounded-lg text-sm font-bold hover:bg-slate-200 transition-all"
+                                    style={{ padding: '8px 16px', backgroundColor: '#f1f5f9', color: '#475569', border: 'none', borderRadius: '8px', fontWeight: 700, cursor: 'pointer' }}
+                                >
+                                    Cancel
+                                </button>
+                                {batchResults.some(r => r.success && r.response.remediation) && (
+                                    <button
+                                        onClick={handleApplyAllBatch}
+                                        className="px-6 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 transition-all shadow-lg active:scale-95 flex items-center gap-2"
+                                        style={{ padding: '8px 24px', backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}
+                                    >
+                                        <Sparkles size={16} />
+                                        Apply All Ready Fixes
+                                    </button>
+                                )}
+                                <button
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setIsBatchModalOpen(false);
+                                    }}
+                                    className="px-6 py-2 bg-slate-900 text-white rounded-lg text-sm font-bold hover:bg-slate-800 transition-all active:scale-95 shadow-lg"
+                                    style={{ padding: '8px 24px', backgroundColor: '#0f172a', color: 'white', border: 'none', borderRadius: '8px', fontWeight: 700, cursor: 'pointer' }}
+                                >
+                                    Done
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )
+            }
         </>
     );
 };
+
 
 export default Sidebar;

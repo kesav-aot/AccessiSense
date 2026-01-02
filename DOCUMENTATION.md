@@ -27,9 +27,9 @@
 AccessiSense is not just another accessibility scanner. It is an AI-native accessibility co-pilot that helps developers and QA testers identify, understand, and fix web accessibility issues with unprecedented ease. It combines:
 
 - **Industry-Standard Auditing**: WCAG 2.0, 2.1, and 2.2 compliance checking via axe-core
-- **AI-Powered Insights**: Real-time explanations and code fixes powered by Google Gemini and Groq LPUs
-- **Visual Simulation**: Empathy-first approach with integrated vision simulators
-- **Privacy-First Design**: "Bring Your Own Key" (BYOK) model ensures your data stays local
+- **AI-Powered Insights**: Real-time explanations and code fixes powered by **Google Gemini**, **Groq LPUs**, **Bytez**, and **OpenRouter**
+- **Visual Simulation**: Empathy-first approach with integrated vision simulators (5+ conditions)
+- **Privacy-First Design**: "Bring Your Own Key" (BYOK) model with local encryption
 
 ### Core Mission
 
@@ -45,9 +45,9 @@ Traditional accessibility tools (like Lighthouse, WAVE, or standard Axe DevTools
 
 | Feature | Traditional Tools | AccessiSense |
 | :--- | :--- | :--- |
-| **Remediation** | Static, generic advice (e.g., "Fix contrast") | AI-Generated Code Fixes. Context-aware, copy-pasteable snippets tailored to your specific code |
-| **Understanding** | Technical jargon (e.g., "Ensure ARIA roles are valid") | Plain English Explanations. The AI explains *why* it matters and how it affects users |
-| **Speed & Reliability** | Single engine | Hybrid AI Engine. Automatically switches between **Gemini** (Google) and **Groq** (LPU™) for maximum uptime and speed |
+| **Remediation** | Static, generic advice | AI‑Generated Code Fixes from **4+ Providers**. Context‑aware snippets |
+| **Understanding** | Technical jargon | Plain‑English Explanations. Impact analysis for users |
+| **Speed & Reliability** | Single engine | **Unified AI Orchestrator**. Intelligent routing between Gemini, Groq, Bytez, and OpenRouter |
 | **Privacy** | Often requires cloud uploads for advanced features | Privacy-First (BYOK). Your data stays local; only the specific element context is sent to the AI provider |
 | **Empathy** | Text-based reports | Integrated Vision Simulator. Instantly see your site through the eyes of users with color blindness or low vision |
 | **Workflow** | Separate audit tab | In-Context Sidebar. Stays open while you work, highlighting issues directly on the page |
@@ -75,8 +75,10 @@ This is where AccessiSense truly shines. A **Unified AI Service** (`unifiedAISer
 **Context Extraction**: When you request a fix, the extension extracts *only* the relevant HTML snippet and computed styles of the failing element. This minimal data extraction ensures privacy and efficiency.
 
 **Hybrid Routing**:
-- **Primary**: Attempts to use **Google Gemini Pro**, which offers multimodal capabilities (understanding both code and images)
-- **Fallback**: If Gemini is slow or rate-limited, it seamlessly switches to **Groq**, which uses ultra-fast LPU™ inference to provide near-instant text-based solutions
+- **Google Gemini Pro**: Multimodal powerhouse (code + image analysis)
+- **Groq LPU™**: Ultra-fast fallback for near-instant text solutions
+- **Bytez**: Specialized accessibility-tuned LLM inference
+- **OpenRouter**: Unified API for accessing Claude, Llama 3, and GPT-4o
 
 **Prompt Engineering**: Specialized system prompts ensure the AI acts as a senior accessibility engineer, providing strictly compliant and semantic code.
 
@@ -119,10 +121,15 @@ This allows developers to experience their website as users with visual impairme
 
 Accessibility isn't just about screen readers; it's about keyboard navigation too.
 
-- Automated checks for tab order and logical navigation flow
-- Focus trap detection to identify stuck keyboard users
-- Skip links validation
-- Comprehensive scoring and detailed feedback
+- **Focus indicators**: Intelligent visual state validation
+- **Keyboard traps**: Stuck-user detection in complex components
+- **Skip links validation**: Automated check for bypass mechanisms
+- **Interactive Role Check**: Validation of click handlers on non-interactive elements
+- **ARIA States**: Checks for expanded, selected, and checked states
+- **Live Regions**: Analysis of dynamic content accessibility
+- **Scrollable Regions**: Verification of keyboard access to overflow content
+- **Drag & Drop**: Keyboard alternative accessibility checks
+- **Comprehensive Scoring**: Overall keyboard health score (0-100%)
 
 ### 📱 Responsiveness Tester
 
@@ -138,17 +145,23 @@ Track progress and share results with stakeholders.
 
 **Scan History**: Tracks your accessibility journey over time, showing trends and improvements.
 
-**Multi-Format Export**:
-- **HTML**: Beautiful, shareable reports with embedded styling and interactive elements. Perfect for sharing with non-technical stakeholders
-- **JSON**: Raw data for CI/CD integration and programmatic analysis
-- **CSV**: Spreadsheet format for project management tracking and team collaboration
-
-**Detailed Report Elements**:
-- Element badges (tag name, ID, class names)
-- Key accessibility attributes (role, aria-*, alt, title, href, etc.)
-- HTML source snippets in styled code blocks
-- CSS selectors for precise element location
 - Specific failure information from accessibility checks
+
+### 🌐 Multi-Page Scanner (Add-on)
+
+The Multi-Page Scanner is an advanced feature designed for site-wide accessibility auditing.
+
+**Workflow**:
+1. **URL Input**: Provide a list of target URLs.
+2. **Automated Navigation**: The extension automatically opens, scans, and closes tabs for each URL.
+3. **Consolidated Report**: Generates a single, comprehensive HTML report aggregating issues from all pages.
+
+**Use Cases**:
+- Pre-launch site-wide audits.
+- Tracking accessibility regression across key user journeys.
+- Compliance reporting for multi-page web applications.
+
+---
 
 ---
 
@@ -168,8 +181,8 @@ Track progress and share results with stakeholders.
 #### Opening the Extension
 
 1. Navigate to any webpage
-2. Click the blue AccessiSense icon in your browser toolbar, or click the floating "Open AccessiSense" button (blue icon) in the bottom-right corner
-3. The sidebar will open on the right side of the page
+2. Click the blue AccessiSense icon in your browser toolbar, or click the persistent **AccessiSense FAB** (blue icon) in the **top-right corner**.
+3. The sidebar will open on the right side of the page.
 
 ### Running a Scan
 
@@ -181,12 +194,10 @@ Click the "Rescan Page" button (refresh icon) to update results after making cha
 
 #### Configuration Options
 
-**WCAG Level**: Select your compliance target:
-- **Level A**: Basic conformance (minimum requirement)
-- **Level AA**: Enhanced conformance (recommended for most websites)
-- **Level AAA**: Enhanced conformance (gold standard)
-
-**Best Practices**: Toggle "Include Best Practices" to see additional recommendations beyond WCAG requirements.
+**WCAG Level**: Select your compliance target (Level A, AA, or AAA).
+**WCAG Version**: Support for WCAG 2.0, 2.1, and 2.2 standards.
+**Best Practices**: Toggle "Include Best Practices" to see additional recommendations beyond rigid WCAG checkpoints.
+**Iframe Scanning**: Automatically includes content within iframes for full page coverage.
 
 ### Understanding Results
 
@@ -213,10 +224,8 @@ Each issue is marked with a severity level:
 
 1. Scroll down to the "Keyboard Navigation" section in the sidebar
 2. Click "Run Keyboard Test"
-3. The extension will automatically analyze:
-   - Tab order and focus management
-   - Focus indicators visibility
-   - Focus traps or loops
+3. The extension analyzes 10+ categories including Tab order, Focus Indicators, Keyboard Traps, and ARIA States.
+4. Tests can be **rescanned** multiple times without reloading the page.
 
 #### Interpreting Keyboard Test Results
 
@@ -513,8 +522,8 @@ Manages all communication with AI providers:
 **Primary Responsibility**: Act as a bridge between the content script and AI APIs
 
 **Hybrid AI Routing**:
-1. **Attempt Gemini First**: Uses Google Gemini Pro for advanced multimodal capabilities
-2. **Fallback to Groq**: If Gemini is slow or rate-limited, automatically switches to Groq LPU for text-based solutions
+1. **Unified Router**: Selects between Gemini, Groq, Bytez, and OpenRouter based on availability and request type.
+2. **Fallback Logic**: If the primary provider fails, it immediately attempts the next available engine.
 3. **Error Handling**: Gracefully handles API failures and returns fallback responses
 
 **Request Processing**:
@@ -829,14 +838,29 @@ AccessiSense is free and open-source. To use AI-powered features, bring your own
 
 **Cost**: Groq offers free beta access with no current charges. Production pricing TBA.
 
+#### Getting a Bytez API Key (Add-on)
+
+1. Visit [Bytez.com](https://bytez.com/)
+2. Create an account and navigate to the API console.
+3. Generate an API key.
+
+**Special Features**: Access to `gpt-oss-120b` and other large-scale open-source models optimized for reasoning.
+
+#### Getting an OpenRouter API Key (Add-on)
+
+1. Visit [OpenRouter.ai](https://openrouter.ai/)
+2. Sign up and create an API key.
+3. Set your preferred model (e.g., Claude 3.5 Sonnet).
+
+**Benefits**: Unified API for dozens of leading AI models with competitive pricing and unified billing.
+
 #### Entering API Keys in AccessiSense
 
-1. Click the AccessiSense icon in your Chrome toolbar
-2. Click the settings/gear icon
-3. Paste your Gemini API key in the "Gemini API Key" field
-4. Optionally paste your Groq key in the "Groq API Key" field
-5. Choose "Auto" mode to let AccessiSense automatically select the best provider
-6. Click "Save"
+1. Click the AccessiSense icon in your Chrome toolbar.
+2. Click the Settings icon.
+3. Paste keys for your preferred providers (Gemini, Groq, Bytez, OpenRouter).
+4. Choose "Auto" mode to let AccessiSense automatically select the best provider, or lock it to a specific service.
+5. Click "Save".
 
 #### Security Best Practices
 
@@ -856,8 +880,12 @@ AccessiSense is free and open-source. To use AI-powered features, bring your own
 ```
 accessisense/
 ├── src/
-│   ├── background/           # Service worker (AI service)
-│   │   └── aiService.js      # Google Gemini & Groq integration
+│   ├── background/           # Service worker (AI service orchestrator)
+│   │   ├── unifiedAIService.js # Multi-provider routing logic
+│   │   ├── bytezService.js   # Bytez API integration
+│   │   ├── openRouterService.js # OpenRouter integration
+│   │   ├── groqService.js    # Groq API integration
+│   │   └── aiService.js      # Google Gemini core service
 │   ├── components/           # Shared UI components
 │   │   └── ReportGenerator.js # Report compilation
 │   ├── content/              # Content scripts (run on web pages)
