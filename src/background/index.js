@@ -1,18 +1,42 @@
 console.log('AccessiSense background script loaded');
 import './unifiedAIService.js';
-import { generateMultiPageReport } from '../components/MultiPageScanner.js';
+import { scanMultiplePages, generateMultiPageReport } from '../components/MultiPageScanner.js';
 
 // Handle multi-page scanning requests
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'scan_multiple_pages') {
-        handleMultiPageScan(request.urls).then(results => {
+        scanMultiplePages(request.urls).then(results => {
             // Generate and download the multi-page report
             try {
-                generateMultiPageReport(results);
-                sendResponse({ success: true });
+                const htmlContent = generateMultiPageReport(results);
+
+                // Convert to data URL for download
+                // Using a more robust encoding for Service Workers
+                const encoder = new TextEncoder();
+                const data = encoder.encode(htmlContent);
+                let binary = '';
+                const len = data.byteLength;
+                for (let i = 0; i < len; i++) {
+                    binary += String.fromCharCode(data[i]);
+                }
+                const base64Content = btoa(binary);
+                const dataUrl = `data:text/html;base64,${base64Content}`;
+
+                chrome.downloads.download({
+                    url: dataUrl,
+                    filename: `accessisense-audit-${Date.now()}.html`,
+                    saveAs: false
+                }, (downloadId) => {
+                    if (chrome.runtime.lastError) {
+                        console.error('Download failed:', chrome.runtime.lastError);
+                        sendResponse({ success: false, error: chrome.runtime.lastError.message });
+                    } else {
+                        sendResponse({ success: true, downloadId });
+                    }
+                });
             } catch (error) {
-                console.error('Report generation error:', error);
-                sendResponse({ success: false, error: error.message });
+                console.error('Report generation error stack:', error.stack);
+                sendResponse({ success: false, error: `${error.name}: ${error.message}` });
             }
         }).catch(error => {
             console.error('Multi-page scan error:', error);
@@ -37,48 +61,3 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true; // Async response
     }
 });
-
-async function handleMultiPageScan(urls) {
-    const allResults = [];
-
-    for (const url of urls) {
-        try {
-            // Create a new tab for each URL
-            const tab = await chrome.tabs.create({ url, active: false });
-
-            // Wait for the page to load
-            await new Promise((resolve) => {
-                const listener = (tabId, changeInfo) => {
-                    if (tabId === tab.id && changeInfo.status === 'complete') {
-                        chrome.tabs.onUpdated.removeListener(listener);
-                        setTimeout(resolve, 1000); // Extra delay for JS execution
-                    }
-                };
-                chrome.tabs.onUpdated.addListener(listener);
-            });
-
-            // Request scan from content script
-            const response = await chrome.tabs.sendMessage(tab.id, { action: 'run_scan' });
-
-            allResults.push({
-                url,
-                timestamp: new Date().toISOString(),
-                issues: response?.issues || []
-            });
-
-            // Close the tab
-            await chrome.tabs.remove(tab.id);
-
-        } catch (error) {
-            console.error(`Error scanning ${url}:`, error);
-            allResults.push({
-                url,
-                timestamp: new Date().toISOString(),
-                error: error.message,
-                issues: []
-            });
-        }
-    }
-
-    return allResults;
-}

@@ -19,6 +19,24 @@ function getFocusableElements() {
 
     return Array.from(document.querySelectorAll(selector))
         .filter(el => {
+            // Filter out internal and extension elements
+            const excludedSelectors = [
+                '#accessisense-root',
+                '#accessisense-filters',
+                '#accessisense-sidebar-root',
+                '.accessisense-overlay',
+                '[id^="accessisense-"]',
+                '[id^="jam-coms-"]',
+                '[id^="jam-root-"]',
+                '.jam-extension',
+                '#jam-sidebar-root',
+                '[class*="accessisense-"]'
+            ];
+
+            if (excludedSelectors.some(sel => el.closest(sel))) {
+                return false;
+            }
+
             // Filter out hidden elements
             const style = window.getComputedStyle(el);
             return style.display !== 'none' &&
@@ -63,7 +81,7 @@ export function testTabOrder() {
             issues.push({
                 element: getElementInfo(el),
                 type: 'positive-tabindex',
-                message: `Positive tabindex (${tabIndex}) can cause unexpected tab order`,
+                message: `Positive tabindex (${tabIndex}) found on <${el.tagName.toLowerCase()}>. This forces a custom tab order that overrides the logical document sequence, often confusing keyboard users. Remove positive tabindex for a natural, DOM-order navigation experience.`,
                 severity: 'moderate'
             });
         }
@@ -78,42 +96,70 @@ export function testTabOrder() {
 }
 
 /**
- * Test focus indicators visibility
+ * Test focus indicators visibility (NON-DESTRUCTIVE)
+ * Uses CSS analysis instead of actually focusing elements to avoid side effects
  */
 export function testFocusIndicators() {
     const focusableElements = getFocusableElements();
     const issues = [];
     let testedCount = 0;
 
-    focusableElements.forEach(el => {
-        // Temporarily focus element to test
-        const originalFocus = document.activeElement;
-        el.focus();
+    // Sample a subset to avoid performance issues (test first 50 elements)
+    const sampled = focusableElements.slice(0, 50);
 
+    sampled.forEach(el => {
+        // NON-DESTRUCTIVE: Analyze CSS without actually focusing
         const styles = window.getComputedStyle(el);
-        const outlineWidth = styles.outlineWidth;
-        const outlineStyle = styles.outlineStyle;
-        const outlineColor = styles.outlineColor;
-        const boxShadow = styles.boxShadow;
 
-        // Check if there's a visible focus indicator
-        const hasOutline = outlineStyle !== 'none' && outlineWidth !== '0px';
-        const hasBoxShadow = boxShadow !== 'none';
-        const hasBorder = styles.borderWidth !== '0px';
+        // Check for existing focus styles in the stylesheet
+        // This is a heuristic - we check if the element has focus-related CSS defined
+        const hasFocusOutlineStyle = styles.outlineStyle !== 'none' ||
+            styles.outlineWidth !== '0px' ||
+            styles.outlineColor !== 'rgb(0, 0, 0)'; // Default color
 
-        if (!hasOutline && !hasBoxShadow && !hasBorder) {
-            issues.push({
-                element: getElementInfo(el),
-                type: 'no-focus-indicator',
-                message: 'Element has no visible focus indicator',
-                severity: 'serious',
-                selector: getSelector(el)
-            });
+        const hasFocusBoxShadow = styles.boxShadow !== 'none';
+        const hasBorderStyle = styles.borderWidth !== '0px';
+
+        // Check for :focus-visible support by examining CSS rules
+        let hasFocusVisibleRule = false;
+        try {
+            // Check if element has focus-visible styles defined
+            const sheets = Array.from(document.styleSheets);
+            for (const sheet of sheets) {
+                try {
+                    const rules = sheet.cssRules || sheet.rules;
+                    if (rules) {
+                        for (const rule of rules) {
+                            if (rule.selectorText && rule.selectorText.includes(':focus')) {
+                                hasFocusVisibleRule = true;
+                                break;
+                            }
+                        }
+                    }
+                } catch (e) {
+                    // Cross-origin stylesheet, skip
+                }
+                if (hasFocusVisibleRule) break;
+            }
+        } catch (e) {
+            // Can't access stylesheets
         }
 
-        // Restore original focus
-        if (originalFocus) {
-            originalFocus.focus();
+        // If no focus indicators detected, flag as potential issue
+        // Note: This is conservative - some elements may have focus styles we can't detect
+        if (!hasFocusOutlineStyle && !hasFocusBoxShadow && !hasBorderStyle && !hasFocusVisibleRule) {
+            // Only flag interactive elements that should have focus indicators
+            const tagName = el.tagName.toLowerCase();
+            if (['a', 'button', 'input', 'select', 'textarea'].includes(tagName) ||
+                el.hasAttribute('tabindex')) {
+                issues.push({
+                    element: getElementInfo(el),
+                    type: 'no-focus-indicator',
+                    message: `No visible focus indicator detected for <${el.tagName.toLowerCase()}>. Sighted keyboard users rely on focus indicators (like outlines or borders) to know which element they are interacting with. Ensure :focus or :focus-visible styles are defined.`,
+                    severity: 'moderate', // Reduced from 'serious' due to heuristic nature
+                    selector: getSelector(el)
+                });
+            }
         }
 
         testedCount++;
@@ -123,7 +169,8 @@ export function testFocusIndicators() {
         testedElements: testedCount,
         issues,
         passed: issues.length === 0,
-        passRate: ((testedCount - issues.length) / testedCount * 100).toFixed(1)
+        passRate: testedCount > 0 ? ((testedCount - issues.length) / testedCount * 100).toFixed(1) : '100.0',
+        note: 'Non-destructive test - some focus styles may not be detected'
     };
 }
 
@@ -148,7 +195,7 @@ export function detectKeyboardTraps() {
                 issues.push({
                     element: getElementInfo(modal),
                     type: 'potential-keyboard-trap',
-                    message: 'Modal may trap keyboard focus without escape mechanism',
+                    message: 'Potential keyboard trap: This modal/dialog may lack an escape mechanism (close button or ESC key handler). Keyboard users can become "stuck" inside modals if they cannot easily dismiss them.',
                     severity: 'critical',
                     selector: getSelector(modal)
                 });
@@ -184,7 +231,7 @@ export function testSkipLinks() {
             issues.push({
                 element: getElementInfo(link),
                 type: 'broken-skip-link',
-                message: `Skip link target "${targetId}" not found`,
+                message: `Broken skip link: The target "#${targetId}" was not found in the document. Skip links must point to a valid ID (usually the main content area) to be effective.`,
                 severity: 'serious',
                 selector: getSelector(link)
             });
@@ -198,7 +245,7 @@ export function testSkipLinks() {
                 issues.push({
                     element: getElementInfo(target),
                     type: 'skip-link-target-not-focusable',
-                    message: 'Skip link target is not focusable',
+                    message: `Ineffective skip link: The target element <${target.tagName.toLowerCase()}> is not focusable. For a skip link to work, the target must have a tabindex (usually -1 or 0) so the browser can move focus to it.`,
                     severity: 'moderate',
                     selector: getSelector(target)
                 });
@@ -230,7 +277,7 @@ export function testInteractiveElements() {
             issues.push({
                 element: getElementInfo(el),
                 type: 'non-keyboard-accessible',
-                message: `Element with role="${role}" is not keyboard accessible`,
+                message: `Accessibility blocker: Element with role="${role}" is not in the tab sequence. Interactive components must be reachable via the Tab key, usually by adding tabindex="0".`,
                 severity: 'critical',
                 selector: getSelector(el)
             });
@@ -247,7 +294,7 @@ export function testInteractiveElements() {
             issues.push({
                 element: getElementInfo(el),
                 type: 'missing-keyboard-handler',
-                message: `Interactive element has inline click handler but no keyboard handler`,
+                message: `Missing keyboard support: This element has a click handler but no keyboard equivalent (Space/Enter). Users who cannot use a mouse will be unable to trigger this action. Add a keydown listener.`,
                 severity: 'serious',
                 selector: getSelector(el)
             });
@@ -366,7 +413,7 @@ export function testAriaStates() {
             issues.push({
                 element: getSelector(el),
                 type: 'static-aria-expanded',
-                message: 'Element has aria-expanded but is not interactive',
+                message: `Invalid ARIA state: Element has "aria-expanded" but does not appear to be interactive. Only buttons, links, or custom controls should have expansion states. Ensure the element is focusable and has a click/key handler.`,
                 severity: 'moderate'
             });
         }
@@ -421,7 +468,7 @@ export function testScrollableRegions() {
                     issues.push({
                         element: getSelector(el),
                         type: 'inaccessible-scrollable-region',
-                        message: 'Scrollable region is not keyboard accessible (needs tabindex="0")',
+                        message: 'Inaccessible scrollable area: This region has overflow content but is not reachable by keyboard. Add tabindex="0" so keyboard users can scroll through the content using arrow keys.',
                         severity: 'serious'
                     });
                 }
@@ -452,7 +499,7 @@ export function testDragDrop() {
             issues.push({
                 element: getSelector(el),
                 type: 'draggable-no-keyboard-alt',
-                message: 'Draggable element may lack keyboard alternative instructions',
+                message: 'Non-inclusive drag & drop: This element is draggable but may lack a keyboard-based alternative. Provide instructions (via aria-describedby) on how to move this item using the keyboard (e.g., "Press Space to pick up, arrows to move, Enter to drop").',
                 severity: 'moderate'
             });
         }

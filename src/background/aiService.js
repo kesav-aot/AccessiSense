@@ -11,8 +11,8 @@ export const initializeAI = (apiKey) => {
 
 // Helper to get model with fallback
 const getModel = () => {
-    // Default to Flash Lite, but we'll handle fallbacks in the API calls
-    return genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
+    // Use stable Gemini 1.5 Flash as primary model
+    return genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
 };
 
 // Helper for delay
@@ -25,8 +25,8 @@ const callGeminiWithFallback = async (prompt, systemInstruction = null) => {
 
     while (attempt < maxRetries) {
         try {
-            // Try primary model (Gemini 2.5 Flash Lite)
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
+            // Try primary model (Gemini 1.5 Flash - stable)
+            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
             const result = await model.generateContent(prompt);
             return result.response;
         } catch (error) {
@@ -40,10 +40,10 @@ const callGeminiWithFallback = async (prompt, systemInstruction = null) => {
 
             // Handle Not Found (404) or other fatal errors by trying fallback immediately
             if (error.status === 404 || error.message?.includes('404') || attempt === maxRetries - 1) {
-                console.warn('Gemini unavailable or retries exhausted, falling back to Gemini 1.5 Flash...');
+                console.warn('Gemini primary model unavailable, trying experimental fallback...');
                 try {
-                    // Fallback to stable model (Gemini 1.5 Flash)
-                    const fallbackModel = genAI.getGenerativeModel({ model: 'gemini-1.5-flash-001' });
+                    // Fallback to experimental model (Gemini 2.0 Flash Exp)
+                    const fallbackModel = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
                     const result = await fallbackModel.generateContent(prompt);
                     return result.response;
                 } catch (fallbackError) {
@@ -148,7 +148,7 @@ Provide 3 distinct options.
 Format as JSON: { "options": ["Option 1", "Option 2", "Option 3"] }`;
 
     try {
-        const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
+        const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
         const result = await model.generateContent([
             prompt,
             {
@@ -176,7 +176,7 @@ Format as JSON: { "options": ["Option 1", "Option 2", "Option 3"] }`;
  * AI-powered page accessibility analysis
  * Provides overall assessment and recommendations
  */
-export const analyzePageAccessibility = async (violations, pageContext) => {
+export const analyzePageAccessibility = async (violations, pageContext, keyboardResults = null) => {
     if (!genAI) {
         const result = await chrome.storage.local.get(['geminiApiKey']);
         if (result.geminiApiKey) {
@@ -186,24 +186,39 @@ export const analyzePageAccessibility = async (violations, pageContext) => {
         }
     }
 
-    const prompt = `You are an expert accessibility auditor. Analyze this page's accessibility:
+    let keyboardContext = '';
+    if (keyboardResults) {
+        keyboardContext = `
+Keyboard Navigation Data:
+- Overall Score: ${keyboardResults.overallScore}%
+- Total Issues: ${keyboardResults.totalIssues}
+- Major Failures: ${Object.entries(keyboardResults.tests)
+                .filter(([_, test]) => !test.passed)
+                .map(([key, test]) => `${key} (${test.issues.length} issues)`)
+                .join(', ')}
+`;
+    }
+
+    const prompt = `You are an expert accessibility auditor. Analyze this page's accessibility based on both structural scans and manual keyboard navigation tests:
 
 Page URL: ${pageContext.url}
-Total Issues: ${violations.length}
+Structural Issues Found: ${violations.length}
 Issue Types: ${violations.map(v => v.id).join(', ')}
+${keyboardContext}
 
-Provide:
+Provide a comprehensive assessment including:
 1. Overall accessibility score (0-100)
-2. Top 3 priority issues to fix
-3. Patterns you notice
-4. Quick wins (easy fixes with high impact)
+2. Top 3 priority issues to fix (merging structural and keyboard findings)
+3. Systematic patterns you notice in the implementation
+4. Quick wins (specific, high-impact fixes)
+5. A concise executive summary
 
 Format as JSON: {
   "score": number,
-  "priorities": ["issue1", "issue2", "issue3"],
-  "patterns": ["pattern1", "pattern2"],
-  "quickWins": ["win1", "win2"],
-  "summary": "brief summary"
+  "priorities": ["high priority issue 1", "high priority issue 2", "high priority issue 3"],
+  "patterns": ["systematic problem 1", "systematic problem 2"],
+  "quickWins": ["easy fix 1", "easy fix 2"],
+  "summary": "professional executive summary"
 }`;
 
     try {
@@ -290,30 +305,5 @@ Format as JSON: {
     }
 };
 
-// Listen for messages from content script
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action === 'analyze_issue') {
-        getExplanationAndFix(request.issue, request.html).then(sendResponse);
-        return true; // Keep channel open
-    }
-    if (request.action === 'generate_alt_text') {
-        getAltTextSuggestion(request.imageBase64).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'analyze_page') {
-        analyzePageAccessibility(request.violations, request.pageContext).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'detect_patterns') {
-        detectPatterns(request.violations).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'prioritize_issues') {
-        prioritizeIssues(request.violations).then(sendResponse);
-        return true;
-    }
-    if (request.action === 'set_api_key') {
-        initializeAI(request.apiKey);
-        sendResponse({ success: true });
-    }
-});
+// NOTE: Message listener removed - all routing handled by unifiedAIService.js
+// This prevents duplicate message handlers and race conditions
