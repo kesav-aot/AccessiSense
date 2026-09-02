@@ -4,13 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AccessiSense</title>
-    <script type="module" crossorigin src="/assets/index.html-rOPW6jzb.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/index-Cko7z3V2.js">
-    <link rel="modulepreload" crossorigin href="/assets/client-DlnFrWvS.js">
-    <link rel="modulepreload" crossorigin href="/assets/x-F0KMSd2T.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-BYqbPFTH.css">
+    <style>
+      /* The popup surface is painted here as well as on the root, so there is
+         no flash of an unstyled (or Chrome-coloured) background before the
+         stylesheet applies. */
+      :root { color-scheme: light dark; }
+      html, body { margin: 0; padding: 0; background: #f1f5f9; }
+      @media (prefers-color-scheme: dark) {
+        html, body { background: #10141b; }
+      }
+    </style>
+    <script type="module" crossorigin src="/assets/index.html-DOBKcGeL.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/tokens-DNO1zgrA.js">
+    <link rel="modulepreload" crossorigin href="/assets/primitives-fq7L3eWJ.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-CjC7buvR.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"></div>
   </body>
 </html>

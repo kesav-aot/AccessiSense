@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>An accessible page</title>
+<style>
+  body { font-family: system-ui, sans-serif; color: #1f2937; background: #fff; line-height: 1.6; margin: 0; }
+  main { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  a:focus-visible, button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+  button { min-width: 44px; min-height: 44px; font-size: 1rem; }
+  .visually-hidden { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0); }
+</style>
+</head>
+<body>
+  <a class="visually-hidden" href="#main">Skip to main content</a>
+  <nav aria-label="Primary"><a href="/pricing">Pricing</a> <a href="/docs">Documentation</a></nav>
+  <main id="main" tabindex="-1">
+    <h1>An accessible page</h1>
+    <h2>A properly nested section</h2>
+    <p>This page is here to confirm the scanner reports nothing on well-formed markup.</p>
+    <img src="chart.png" alt="Revenue grew from 2 million to 5 million between 2020 and 2024.">
+    <form>
+      <label for="email">Email address</label>
+      <input type="email" id="email" name="email" autocomplete="email">
+      <fieldset>
+        <legend>Preferred plan</legend>
+        <label for="p1">Standard</label><input type="radio" id="p1" name="plan" value="std">
+        <label for="p2">Premium</label><input type="radio" id="p2" name="plan" value="prem">
+      </fieldset>
+      <button type="submit">Create account</button>
+    </form>
+    <table>
+      <caption>Quarterly revenue</caption>
+      <thead><tr><th scope="col">Quarter</th><th scope="col">Revenue</th></tr></thead>
+      <tbody><tr><td>Q1</td><td>1.2M</td></tr></tbody>
+    </table>
+  </main>
+  <footer><p>Contact the team at <a href="mailto:a@example.com">a@example.com</a>.</p></footer>
+</body>
+</html>

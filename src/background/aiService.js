@@ -1,334 +1,214 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+/**
+ * AI feature layer.
+ *
+ * Each exported function is one product capability. Provider selection,
+ * fallback, timeouts, JSON parsing and error attribution live in ai/providers.js;
+ * redaction in ai/redact.js; prompt text in ai/prompts.js.
+ */
 
-// Initialize Gemini API
-let genAI = null;
+import { callWithFallback, parseImagePayload, PROVIDERS, getConfiguredProviders } from './ai/providers.js';
+import { explainIssuePrompt, analyzePagePrompt, altTextPrompt } from './ai/prompts.js';
+import { validateRemediation } from './ai/json.js';
+import { redactPageContext, summariseIssuesForModel } from './ai/redact.js';
 
-export const initializeAI = (apiKey) => {
-    genAI = new GoogleGenerativeAI(apiKey);
-    // Persist key
-    chrome.storage.local.set({ geminiApiKey: apiKey });
-};
+const PROVIDER_PREF_KEY = 'aiProvider';
+const VALID_PREFERENCES = ['auto', ...Object.keys(PROVIDERS)];
 
-// Helper to get model with fallback
-const getModel = () => {
-    // Use stable Gemini 1.5 Flash as primary model
-    return genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-};
-
-// Helper for delay
-const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-
-// Helper to extract JSON from AI response
-const extractJSON = (text) => {
-    const startIndex = text.indexOf('{');
-    if (startIndex === -1) return text;
-
-    let braceCount = 0;
-    let endIndex = -1;
-
-    for (let i = startIndex; i < text.length; i++) {
-        if (text[i] === '{') braceCount++;
-        else if (text[i] === '}') {
-            braceCount--;
-            if (braceCount === 0) {
-                endIndex = i;
-                break;
-            }
-        }
-    }
-
-    if (endIndex !== -1) {
-        return text.substring(startIndex, endIndex + 1);
-    }
-    return text;
-};
-
-// Helper to handle API calls with retry and fallback
-const callGeminiWithFallback = async (prompt, systemInstruction = null) => {
-    const maxRetries = 3;
-    let attempt = 0;
-
-    while (attempt < maxRetries) {
-        try {
-            // Try primary model (Gemini 1.5 Flash - stable)
-            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-            const result = await model.generateContent(prompt);
-            return result.response;
-        } catch (error) {
-            // Handle Rate Limit (429)
-            if (error.status === 429 || error.message?.includes('429')) {
-                console.warn(`Gemini rate limited (Attempt ${attempt + 1}/${maxRetries}). Retrying...`);
-                await delay(1000 * Math.pow(2, attempt)); // Exponential backoff: 1s, 2s, 4s
-                attempt++;
-                continue;
-            }
-
-            // Handle Not Found (404) or other fatal errors by trying fallback immediately
-            if (error.status === 404 || error.message?.includes('404') || attempt === maxRetries - 1) {
-                console.warn('Gemini primary model unavailable, trying experimental fallback...');
-                try {
-                    // Fallback to experimental model (Gemini 2.0 Flash Exp)
-                    const fallbackModel = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
-                    const result = await fallbackModel.generateContent(prompt);
-                    return result.response;
-                } catch (fallbackError) {
-                    console.error('Gemini fallback model also failed:', fallbackError);
-                    throw fallbackError; // Propagate error if fallback fails
-                }
-            }
-
-            throw error; // Propagate other errors
-        }
-    }
-};
-
-// Initialize from storage on load
-chrome.storage.local.get(['geminiApiKey'], (result) => {
-    if (result.geminiApiKey) {
-        initializeAI(result.geminiApiKey);
-    }
-});
-
-export const getExplanationAndFix = async (issue, htmlContext) => {
-    // Try to get from storage if not initialized
-    if (!genAI) {
-        const result = await chrome.storage.local.get(['geminiApiKey']);
-        if (result.geminiApiKey) {
-            initializeAI(result.geminiApiKey);
-        } else {
-            return { error: 'AI not initialized. Please provide API Key in the extension settings.' };
-        }
-    }
-
-    const prompt = `You are an expert accessibility developer.
-The following HTML snippet has an accessibility error:
-
-HTML: \`${htmlContext}\`
-Error: ${issue.help} (${issue.id})
-Impact: ${issue.impact}
-
-Explain the issue in simple terms and provide a corrected version of the code snippet.
-ALSO provide a structured "remediation" object to programmatically fix the issue if possible.
-
-Supported remediation types:
-- "setAttribute": { "type": "setAttribute", "target": "selector", "attribute": "name", "value": "value" }
-- "removeAttribute": { "type": "removeAttribute", "target": "selector", "attribute": "name" }
-- "setText": { "type": "setText", "target": "selector", "value": "text content" }
-- "replaceElement": { "type": "replaceElement", "target": "selector", "html": "new outer HTML" }
-
-Format the response as JSON:
-{
-  "explanation": "Simple explanation...",
-  "fix": "Corrected HTML snippet...",
-  "remediation": { "type": "setAttribute", ... } // MUST include valid 'type'
+/** @returns {Promise<string>} */
+export async function getProviderPreference() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return 'auto';
+    const stored = await chrome.storage.local.get([PROVIDER_PREF_KEY]);
+    const value = stored[PROVIDER_PREF_KEY];
+    return VALID_PREFERENCES.includes(value) ? value : 'auto';
 }
 
-IMPORTANT: 'remediation.type' is REQUIRED if remediation is provided.`;
-
+/**
+ * Persist the provider preference.
+ * Returns the real outcome: the previous version returned `true` before the
+ * storage write completed, and its inner `return false` on failure went nowhere.
+ * @param {string} provider
+ * @returns {Promise<{success: boolean, error?: string}>}
+ */
+export async function setProviderPreference(provider) {
+    if (!VALID_PREFERENCES.includes(provider)) {
+        return { success: false, error: `Unknown provider "${provider}". Expected one of: ${VALID_PREFERENCES.join(', ')}.` };
+    }
     try {
-        const response = await callGeminiWithFallback(prompt);
-        if (!response) throw new Error('No response from AI');
-        const text = response.text();
-        try {
-            // Clean up markdown code blocks if present
-            const jsonStr = extractJSON(text);
-            const parsed = JSON.parse(jsonStr);
-
-            // Validate remediation object
-            if (parsed.remediation && !['setAttribute', 'removeAttribute', 'setText', 'replaceElement'].includes(parsed.remediation.type)) {
-                console.warn('Invalid remediation type from AI:', parsed.remediation.type);
-                parsed.remediation = null; // Discard invalid remediation to prevent UI errors
-            }
-
-            return parsed;
-        } catch (e) {
-            console.warn('JSON Parse Error:', e);
-            return { explanation: text, fix: '', remediation: null };
-        }
+        await chrome.storage.local.set({ [PROVIDER_PREF_KEY]: provider });
+        return { success: true };
     } catch (error) {
-        console.error('AI Error:', error);
-        if (error.message?.includes('429')) {
-            return { error: 'Gemini API quota exceeded. Please check your billing or try again later.' };
-        }
-        return { error: 'Failed to generate fix. Please check your API Key.' };
+        return { success: false, error: error?.message || 'Could not save the provider preference.' };
     }
-};
-
-export const getAltTextSuggestion = async (imageBase64) => {
-    if (!genAI) {
-        const result = await chrome.storage.local.get(['geminiApiKey']);
-        if (result.geminiApiKey) {
-            initializeAI(result.geminiApiKey);
-        } else {
-            return { error: 'AI not initialized.' };
-        }
-    }
-
-    // Remove data URL prefix if present
-    const base64Data = imageBase64.split(',')[1] || imageBase64;
-
-    const prompt = `Describe this image for a screen reader user (alt text). 
-Be concise, descriptive, and focus on the essential information. 
-Provide 3 distinct options.
-Format as JSON: { "options": ["Option 1", "Option 2", "Option 3"] }`;
-
-    try {
-        const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-        const result = await model.generateContent([
-            prompt,
-            {
-                inlineData: {
-                    data: base64Data,
-                    mimeType: "image/jpeg",
-                },
-            },
-        ]);
-        const response = result.response;
-        const text = response.text();
-        try {
-            const jsonStr = extractJSON(text);
-            return JSON.parse(jsonStr);
-        } catch (e) {
-            return { options: [text] };
-        }
-    } catch (error) {
-        console.error('AI Vision Error:', error);
-        return { error: 'Failed to generate alt text.' };
-    }
-};
+}
 
 /**
- * AI-powered page accessibility analysis
- * Provides overall assessment and recommendations
+ * Save an API key for a provider.
+ * @param {string} providerId
+ * @param {string} apiKey - Empty string clears the stored key
+ * @returns {Promise<{success: boolean, error?: string}>}
  */
-export const analyzePageAccessibility = async (violations, pageContext, keyboardResults = null) => {
-    if (!genAI) {
-        const result = await chrome.storage.local.get(['geminiApiKey']);
-        if (result.geminiApiKey) {
-            initializeAI(result.geminiApiKey);
-        } else {
-            return { error: 'AI not initialized.' };
+export async function setApiKey(providerId, apiKey) {
+    const provider = PROVIDERS[providerId];
+    if (!provider) return { success: false, error: `Unknown provider "${providerId}".` };
+    if (typeof apiKey !== 'string') return { success: false, error: 'API key must be a string.' };
+
+    try {
+        if (apiKey.trim() === '') {
+            await chrome.storage.local.remove(provider.storageKey);
+            return { success: true, cleared: true };
         }
-    }
-
-    let keyboardContext = '';
-    if (keyboardResults) {
-        keyboardContext = `
-Keyboard Navigation Data:
-- Overall Score: ${keyboardResults.overallScore}%
-- Total Issues: ${keyboardResults.totalIssues}
-- Major Failures: ${Object.entries(keyboardResults.tests)
-                .filter(([_, test]) => !test.passed)
-                .map(([key, test]) => `${key} (${test.issues.length} issues)`)
-                .join(', ')}
-`;
-    }
-
-    const prompt = `You are an expert accessibility auditor. Analyze this page's accessibility based on both structural scans and manual keyboard navigation tests:
-
-Page URL: ${pageContext.url}
-Structural Issues Found: ${violations.length}
-Issue Types: ${violations.map(v => v.id).join(', ')}
-${keyboardContext}
-
-Provide a comprehensive assessment including:
-1. Overall accessibility score (0-100)
-2. Top 3 priority issues to fix (merging structural and keyboard findings)
-3. Systematic patterns you notice in the implementation
-4. Quick wins (specific, high-impact fixes)
-5. A concise executive summary
-
-Format as JSON: {
-  "score": number,
-  "priorities": ["high priority issue 1", "high priority issue 2", "high priority issue 3"],
-  "patterns": ["systematic problem 1", "systematic problem 2"],
-  "quickWins": ["easy fix 1", "easy fix 2"],
-  "summary": "professional executive summary"
-}`;
-
-    try {
-        const response = await callGeminiWithFallback(prompt);
-        if (!response) throw new Error('No response from AI');
-        const text = response.text();
-        const jsonStr = extractJSON(text);
-        return JSON.parse(jsonStr);
+        await chrome.storage.local.set({ [provider.storageKey]: apiKey.trim() });
+        return { success: true };
     } catch (error) {
-        console.error('AI Analysis Error:', error);
-        return { error: 'Failed to analyze page. AI quota may be exceeded.' };
+        return { success: false, error: error?.message || 'Could not save the API key.' };
     }
-};
+}
+
+/** Which providers are usable, for the settings UI and capability checks. */
+export async function getProviderStatus() {
+    const configured = await getConfiguredProviders();
+    const preference = await getProviderPreference();
+    return {
+        preference,
+        configured,
+        visionAvailable: configured.some((p) => p.supportsVision),
+        all: Object.values(PROVIDERS).map((p) => ({
+            id: p.id,
+            label: p.label,
+            supportsVision: p.supportsVision,
+            visionNote: p.visionNote || null,
+            defaultModel: p.defaultModel,
+            keyUrl: p.keyUrl,
+        })),
+    };
+}
 
 /**
- * Detect patterns across multiple issues
+ * Explain one finding and, where possible, propose a mechanical fix.
+ *
+ * @param {Object} issue
+ * @param {string} htmlContext - Already redacted by the content script
+ * @returns {Promise<Object>}
  */
-export const detectPatterns = async (violations) => {
-    if (!genAI || violations.length === 0) return { patterns: [] };
-
-    const issuesSummary = violations.map(v => ({
-        id: v.id,
-        impact: v.impact,
-        count: v.nodes.length
-    }));
-
-    const prompt = `Analyze these accessibility issues and identify patterns:
-${JSON.stringify(issuesSummary, null, 2)}
-
-Identify:
-1. Repeated issues that suggest systematic problems
-2. Related issues that share root causes
-3. Template or component-level problems
-
-Format as JSON: {
-  "patterns": [
-    {"type": "pattern name", "issues": ["id1", "id2"], "suggestion": "how to fix systematically"}
-  ]
-}`;
-
-    try {
-        const response = await callGeminiWithFallback(prompt);
-        if (!response) throw new Error('No response from AI');
-        const text = response.text();
-        const jsonStr = extractJSON(text);
-        return JSON.parse(jsonStr);
-    } catch (error) {
-        console.error('Pattern Detection Error:', error);
-        return { patterns: [] };
+export async function getExplanationAndFix(issue, htmlContext) {
+    if (!issue || !htmlContext) {
+        return { error: 'An issue and its HTML context are both required.' };
     }
-};
+
+    const preference = await getProviderPreference();
+    const result = await callWithFallback(preference, {
+        prompt: explainIssuePrompt(issue, htmlContext),
+        maxTokens: 1500,
+    });
+
+    if (!result.ok) {
+        return { error: result.reason, needsKey: result.needsKey, attempts: result.attempts };
+    }
+
+    const { explanation, fix, remediation } = result.data;
+    const validated = validateRemediation(remediation);
+
+    return {
+        explanation: typeof explanation === 'string' ? explanation : '',
+        fix: typeof fix === 'string' ? fix : '',
+        // Only a validated remediation is offered to the UI. Anything rejected
+        // is reported with the reason rather than dropped silently.
+        remediation: validated.ok ? validated.value : null,
+        remediationRejected: validated.ok ? null : validated.reason,
+        provider: result.provider,
+        model: result.model,
+        truncated: result.truncated,
+    };
+}
 
 /**
- * AI-based priority ranking of issues
+ * Alt-text suggestions. Requires a provider that actually receives the image.
+ * @param {string} imageBase64 - data URL or bare base64
+ * @returns {Promise<Object>}
  */
-export const prioritizeIssues = async (violations) => {
-    if (!genAI || violations.length === 0) return { priorities: [] };
+export async function getAltTextSuggestion(imageBase64) {
+    const image = parseImagePayload(imageBase64);
+    if (!image.ok) return { error: image.reason };
 
-    const prompt = `Rank these accessibility issues by priority for fixing:
-${violations.map((v, i) => `${i + 1}. ${v.help} (${v.impact}, ${v.nodes.length} occurrences)`).join('\n')}
+    const preference = await getProviderPreference();
+    const result = await callWithFallback(preference, {
+        prompt: altTextPrompt(),
+        image: { mimeType: image.mimeType, data: image.data },
+        requireVision: true,
+        maxTokens: 500,
+    });
 
-Consider:
-- User impact
-- Number of affected elements
-- Severity level
-- Ease of fixing
-
-Return top 5 priorities with reasoning.
-Format as JSON: {
-  "priorities": [
-    {"index": number, "reason": "why this is priority"}
-  ]
-}`;
-
-    try {
-        const response = await callGeminiWithFallback(prompt);
-        if (!response) throw new Error('No response from AI');
-        const text = response.text();
-        const jsonStr = extractJSON(text);
-        return JSON.parse(jsonStr);
-    } catch (error) {
-        console.error('Priority Ranking Error:', error);
-        return { priorities: [] };
+    if (!result.ok) {
+        return { error: result.reason, needsKey: result.needsKey, attempts: result.attempts };
     }
-};
 
-// NOTE: Message listener removed - all routing handled by unifiedAIService.js
-// This prevents duplicate message handlers and race conditions
+    const { options, decorative } = result.data;
+    const list = Array.isArray(options) ? options.filter((o) => typeof o === 'string' && o.trim()) : [];
+
+    if (list.length === 0) {
+        return { error: 'The model did not return any alt-text options.' };
+    }
+
+    return {
+        options: list.slice(0, 3),
+        decorative: decorative === true,
+        provider: result.provider,
+        model: result.model,
+    };
+}
+
+/**
+ * Page-level assessment.
+ *
+ * The model is no longer asked for a score. It used to invent one from a list
+ * of rule ids, which then sat in the UI beside two differently-computed
+ * numbers and routinely contradicted both.
+ *
+ * @param {Array} violations
+ * @param {Object} pageContext
+ * @param {Object} [keyboardResults]
+ * @returns {Promise<Object>}
+ */
+export async function analyzePageAccessibility(violations, pageContext, keyboardResults = null) {
+    if (!Array.isArray(violations)) {
+        return { error: 'A findings array is required.' };
+    }
+    if (violations.length === 0) {
+        return {
+            priorities: [],
+            patterns: [],
+            quickWins: [],
+            summary: 'No findings were reported for this page, so there is nothing to prioritise.',
+            provider: null,
+        };
+    }
+
+    const summary = summariseIssuesForModel(violations);
+    const context = redactPageContext(pageContext || {});
+
+    const preference = await getProviderPreference();
+    const result = await callWithFallback(preference, {
+        prompt: analyzePagePrompt(summary, context, keyboardResults),
+        maxTokens: 1500,
+    });
+
+    if (!result.ok) {
+        return { error: result.reason, needsKey: result.needsKey, attempts: result.attempts };
+    }
+
+    const asList = (value) =>
+        Array.isArray(value) ? value.filter((v) => typeof v === 'string' && v.trim()).slice(0, 6) : [];
+
+    return {
+        priorities: asList(result.data.priorities),
+        patterns: asList(result.data.patterns),
+        quickWins: asList(result.data.quickWins),
+        summary: typeof result.data.summary === 'string' ? result.data.summary : '',
+        provider: result.provider,
+        model: result.model,
+        // Stated explicitly so the UI can label this as model-generated
+        // narrative rather than measurement.
+        generated: true,
+        basedOn: { rules: summary.length, truncated: violations.length > summary.length },
+    };
+}

@@ -1,0 +1,884 @@
+/*
+ * Panel styles.
+ *
+ * Authored against the tokens in src/design/tokens.js rather than as Tailwind
+ * utility strings duplicated into inline style objects. Two of those strings
+ * had been mangled by a formatter — `text - [10px] font - bold px - 2` rendered
+ * every severity badge unstyled — and a colour built as `${info.color} 10` was
+ * not a valid CSS colour at all.
+ *
+ * The type floor is 13px. The previous UI used 10px for tab labels, rule ids,
+ * occurrence counts, history timestamps and severity badges.
+ */
+
+.as-panel-root {
+  /* Palette */
+  --c-brand: #2563eb;
+  --c-brand-dark: #1d4ed8;
+  --c-brand-soft: #eff6ff;
+  --c-ink: #0f172a;
+  --c-ink-muted: #475569;
+  --c-ink-subtle: #64748b;
+  --c-surface: #ffffff;
+  --c-surface-muted: #f8fafc;
+  --c-surface-sunken: #f1f5f9;
+  --c-border: #e2e8f0;
+  --c-border-strong: #cbd5e1;
+
+  /* Foregrounds for filled surfaces. These MUST flip with their background:
+     a hardcoded #fff on `--c-brand` gave 2.54:1 on every primary button in
+     dark mode, where the brand token becomes a light blue — and #fff on
+     `--c-ink` was white-on-near-white, i.e. invisible. */
+  --c-on-brand: #ffffff;
+  /* Brand text on --c-brand-soft. Separate from --c-brand-dark, which is a
+     hover *background* and must move the opposite way per theme. */
+  --c-brand-strong: #1d4ed8;
+  --c-on-critical: #ffffff;
+  --c-on-ink: #ffffff;
+
+  --sev-critical: #b91c1c;
+  --sev-critical-wash: #fef2f2;
+  --sev-critical-border: #fecaca;
+  --sev-serious: #c2410c;
+  --sev-serious-wash: #fff7ed;
+  --sev-serious-border: #fed7aa;
+  --sev-moderate: #a16207;
+  --sev-moderate-wash: #fefce8;
+  --sev-moderate-border: #fde68a;
+  --sev-minor: #0369a1;
+  --sev-minor-wash: #f0f9ff;
+  --sev-minor-border: #bae6fd;
+  --sev-review: #6d28d9;
+  --sev-review-wash: #f5f3ff;
+  --sev-review-border: #ddd6fe;
+  --sev-pass: #15803d;
+  --sev-pass-wash: #f0fdf4;
+  --sev-pass-border: #bbf7d0;
+
+  /* Type: 13px floor */
+  --fs-micro: 13px;
+  --fs-small: 14px;
+  --fs-base: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+
+  --radius: 8px;
+  --radius-sm: 5px;
+
+  /* Tell the browser which palette this subtree is in, so form controls,
+     scrollbars and any unpainted area match it. */
+  color-scheme: light dark;
+
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--fs-base);
+  line-height: 1.55;
+  color: var(--c-ink);
+  /* Paint the ground explicitly. A transparent root borrows the host's
+     background: the popup looked dark only because Chrome happened to paint a
+     dark popup surface, and the contrast of every label depended on that. */
+  background: var(--c-surface);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Developers are the audience; a dark panel over a dark page matters. */
+@media (prefers-color-scheme: dark) {
+  .as-panel-root:not([data-theme="light"]) {
+    --c-brand: #60a5fa;
+    --c-brand-dark: #3b82f6;
+    --c-brand-soft: #17233b;
+    --c-ink: #e9eef5;
+    --c-ink-muted: #b3c0d1;
+    --c-ink-subtle: #8b9bb0;
+    --c-surface: #151a22;
+    --c-surface-muted: #1b212b;
+    --c-surface-sunken: #10141b;
+    --c-border: #2c3543;
+    --c-border-strong: #3b4655;
+
+    /* The fills are light in this theme, so their text is dark. */
+    --c-on-brand: #08121f;
+    --c-brand-strong: #9ecbfd;
+    --c-on-critical: #2a0b09;
+    --c-on-ink: #0d1117;
+
+    --sev-critical: #f38b80;
+    --sev-critical-wash: #33191a;
+    --sev-critical-border: #5c2b2a;
+    --sev-serious: #f0a86a;
+    --sev-serious-wash: #331f13;
+    --sev-serious-border: #5c3a22;
+    --sev-moderate: #e0c165;
+    --sev-moderate-wash: #2e2712;
+    --sev-moderate-border: #544720;
+    --sev-minor: #71bde8;
+    --sev-minor-wash: #10222e;
+    --sev-minor-border: #234253;
+    --sev-review: #b79cf0;
+    --sev-review-wash: #221a35;
+    --sev-review-border: #3d3159;
+    --sev-pass: #6ec894;
+    --sev-pass-wash: #12281c;
+    --sev-pass-border: #234a32;
+  }
+}
+
+.as-panel-root *,
+.as-panel-root *::before,
+.as-panel-root *::after { box-sizing: border-box; }
+
+/* :where() contributes no specificity, so this reset sits at (0,1,0) — the same
+   as a single class — and any component rule later in the file wins. Written as
+   `.as-panel-root h2 { margin: 0 }` it scored (0,1,1) and silently beat
+   `.as-dialog-title { margin-right: auto }`, which is why the dialog's close
+   button sat against the title instead of at the right edge. */
+.as-panel-root :where(p, h1, h2, h3, h4, dl, dd, ul, ol, hr, figure) {
+  margin: 0;
+  padding: 0;
+}
+.as-panel-root :where(ul, ol) { list-style: none; }
+
+/* `hidden` is a state, and a state must always win. Any component rule that
+   sets `display` — `.as-disclosure-body { display: flex }`, for instance —
+   otherwise beats the UA stylesheet's `[hidden] { display: none }` and the
+   element stays on screen: every collapsed disclosure was still rendering its
+   padding box, which is why the settings list looked full of empty gaps. */
+.as-panel-root [hidden] { display: none !important; }
+.as-panel-root :where(hr) { border: 0; border-top: 1px solid var(--c-border); }
+
+/* One visible focus ring for everything — the product reports missing focus
+   indicators, so its own must be unmissable. */
+.as-panel-root :focus-visible {
+  outline: 3px solid var(--c-brand);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.as-sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Shell ---------- */
+
+.as-shell {
+  position: fixed;
+  top: 0; right: 0;
+  height: 100vh;
+  width: var(--as-width, 420px);
+  min-width: 320px;
+  max-width: 90vw;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-surface);
+  border-left: 1px solid var(--c-border);
+  box-shadow: -8px 0 32px -16px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  z-index: 2147483646;
+}
+
+/* Drag handle so the panel is resizable, which a fixed 384px column was not. */
+.as-resize {
+  position: absolute;
+  left: -3px; top: 0;
+  width: 8px; height: 100%;
+  cursor: ew-resize;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.as-resize:hover, .as-resize:focus-visible { background: var(--c-brand); opacity: 0.35; }
+
+.as-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--c-border);
+  background: var(--c-surface-muted);
+  flex: none;
+}
+.as-header h1 {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-right: auto;
+}
+.as-scroll { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
+.as-section { padding: 14px; border-bottom: 1px solid var(--c-border); }
+.as-section:last-child { border-bottom: 0; }
+
+.as-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.as-row-end { margin-left: auto; display: flex; gap: 6px; }
+.as-stack { display: flex; flex-direction: column; gap: 10px; }
+
+.as-h4 {
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--c-ink-subtle);
+}
+.as-muted { color: var(--c-ink-muted); font-size: var(--fs-small); }
+.as-subtle { color: var(--c-ink-subtle); font-size: var(--fs-micro); }
+.as-mono { font-family: ui-monospace, Menlo, monospace; font-size: var(--fs-micro); }
+
+/* ---------- Floating launcher ---------- */
+
+.as-fab {
+  position: fixed;
+  /* Sized to the button alone. The hint label used to be a flex sibling, which
+     meant showing it on hover re-flowed the row and shifted the button out from
+     under the pointer — the launcher visibly jumped away as you moved onto it,
+     and a press landing in that window was lost entirely. */
+  width: 52px;
+  height: 52px;
+  pointer-events: auto;
+  z-index: 2147483647;
+  /* Positioned by top/left from JS. `right` would need the width to do the
+     arithmetic, which makes clamping and edge-snapping harder to reason about. */
+}
+.as-fab.is-dragging { cursor: grabbing; }
+/* No transition while dragging, or the launcher lags the pointer. */
+.as-fab:not(.is-dragging) { transition: top 0.16s ease, left 0.16s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .as-fab:not(.is-dragging) { transition: none; }
+}
+
+.as-fab-cluster { position: relative; display: block; width: 52px; height: 52px; }
+
+.as-fab-btn {
+  width: 52px; height: 52px;
+  border-radius: 50%;
+  border: 2px solid var(--c-surface);
+  background: var(--c-brand);
+  color: var(--c-on-brand);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  /* grab, not pointer: the control moves as well as activates. */
+  cursor: grab;
+  box-shadow: 0 4px 14px -2px rgba(0, 0, 0, 0.45);
+  display: flex; align-items: center; justify-content: center;
+  /* Stop the browser claiming the gesture for panning, which would cancel the
+     drag on a touchscreen. */
+  touch-action: none;
+  /* A drag that selects the page text behind it looks broken. */
+  user-select: none;
+}
+.as-fab-btn:hover { background: var(--c-brand-dark); }
+.as-fab.is-dragging .as-fab-btn { cursor: grabbing; box-shadow: 0 10px 26px -4px rgba(0, 0, 0, 0.6); }
+.as-fab-glyph { line-height: 1; letter-spacing: 0.02em; }
+
+.as-fab-count {
+  position: absolute;
+  top: -5px; right: -5px;
+  min-width: 22px; height: 22px;
+  padding: 0 5px;
+  border-radius: 11px;
+  background: var(--sev-critical);
+  color: var(--c-on-critical);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid var(--c-surface);
+  pointer-events: none;
+}
+
+.as-fab-spinner {
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--c-brand);
+  animation: as-fab-spin 0.8s linear infinite;
+}
+@keyframes as-fab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .as-fab-spinner { animation: none; border-top-color: transparent; border-color: var(--c-brand); opacity: 0.5; }
+}
+
+/* Dismiss. Small and quiet until the cluster is hovered or focused, but always
+   present in the accessibility tree — hiding it with visibility would take it
+   out of the tab order, which is the opposite of the point. */
+.as-fab-dismiss {
+  position: absolute;
+  top: -7px; left: -7px;
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--c-surface);
+  background: var(--c-ink);
+  color: var(--c-on-ink);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.as-fab:hover .as-fab-dismiss,
+.as-fab:focus-within .as-fab-dismiss,
+.as-fab-dismiss:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+.as-fab-dismiss:hover { background: var(--sev-critical); color: var(--c-on-critical); }
+@media (prefers-reduced-motion: reduce) {
+  .as-fab-dismiss { transition: none; }
+}
+
+.as-fab-hint {
+  /* Absolutely positioned, so it can never affect the button's position. */
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--c-ink);
+  color: var(--c-on-ink);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.4);
+}
+/* The label sits on whichever side has room, so it never runs off the edge. */
+.as-fab-hint[data-side="left"] { right: calc(100% + 10px); }
+.as-fab-hint[data-side="right"] { left: calc(100% + 10px); }
+
+/* ---------- Buttons ---------- */
+
+.as-btn {
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  cursor: pointer;
+  /* 24px minimum target, which the tool itself enforces on other pages. */
+  min-height: 32px;
+}
+.as-btn:hover:not(:disabled) { background: var(--c-surface-sunken); }
+.as-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.as-btn-primary { background: var(--c-brand); border-color: var(--c-brand); color: var(--c-on-brand); }
+.as-btn-primary:hover:not(:disabled) { background: var(--c-brand-dark); }
+.as-btn-danger { background: var(--sev-critical); border-color: var(--sev-critical); color: var(--c-on-critical); }
+.as-btn-subtle { background: transparent; border-color: transparent; color: var(--c-brand); padding: 4px 8px; }
+.as-btn-subtle:hover:not(:disabled) { background: var(--c-brand-soft); }
+
+.as-icon-btn {
+  font: inherit;
+  min-width: 32px; min-height: 32px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--c-ink-muted);
+  cursor: pointer;
+  font-size: var(--fs-lg);
+  line-height: 1;
+}
+.as-icon-btn:hover:not(:disabled) { background: var(--c-surface-sunken); color: var(--c-ink); }
+.as-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.as-icon-btn-solid { background: var(--c-brand); border-color: var(--c-brand); color: var(--c-on-brand); }
+.as-icon-btn-solid:hover:not(:disabled) { background: var(--c-brand-dark); color: var(--c-on-brand); }
+.as-icon-btn[aria-pressed="true"] { background: var(--c-brand-soft); color: var(--c-brand); border-color: var(--c-brand); }
+
+.as-toggle {
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  padding: 7px 12px;
+  min-height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-surface);
+  color: var(--c-ink-muted);
+  cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.as-toggle.is-on {
+  background: var(--c-brand-soft);
+  border-color: var(--c-brand);
+  color: var(--c-brand-strong);
+}
+.as-toggle.is-on::before { content: "✓"; font-weight: 700; }
+
+/* ---------- Tabs ---------- */
+
+.as-tablist {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--c-border);
+  background: var(--c-surface-muted);
+  flex: none;
+}
+.as-tab {
+  font: inherit;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 7px 4px;
+  min-height: 46px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--c-ink-muted);
+  cursor: pointer;
+}
+.as-tab:hover { background: var(--c-surface-sunken); }
+.as-tab.is-active {
+  background: var(--c-surface);
+  border-color: var(--c-brand);
+  color: var(--c-brand-strong);
+}
+.as-tab-icon { font-size: 15px; line-height: 1; }
+.as-tabpanel:focus-visible { outline-offset: -3px; }
+
+/* ---------- Badges ---------- */
+
+.as-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid;
+  white-space: nowrap;
+}
+.as-badge-glyph { font-size: 0.85em; }
+.as-badge-sm { font-size: var(--fs-micro); padding: 1px 6px; }
+.as-badge-critical { background: var(--sev-critical-wash); color: var(--sev-critical); border-color: var(--sev-critical-border); }
+.as-badge-serious  { background: var(--sev-serious-wash);  color: var(--sev-serious);  border-color: var(--sev-serious-border); }
+.as-badge-moderate { background: var(--sev-moderate-wash); color: var(--sev-moderate); border-color: var(--sev-moderate-border); }
+.as-badge-minor    { background: var(--sev-minor-wash);    color: var(--sev-minor);    border-color: var(--sev-minor-border); }
+.as-badge-review   { background: var(--sev-review-wash);   color: var(--sev-review);   border-color: var(--sev-review-border); }
+.as-badge-pass     { background: var(--sev-pass-wash);     color: var(--sev-pass);     border-color: var(--sev-pass-border); }
+.as-badge-meta     { background: var(--c-surface-sunken);  color: var(--c-ink-muted);  border-color: var(--c-border); font-weight: 600; }
+
+/* ---------- Conformance meter ---------- */
+
+.as-meter {
+  background: var(--c-surface-muted);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+.as-meter-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.as-meter-level { font-size: var(--fs-micro); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--c-ink-subtle); }
+.as-meter-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; }
+.as-meter-stats > div { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius-sm); padding: 7px 9px; }
+.as-meter-stats dt { font-size: var(--fs-micro); color: var(--c-ink-subtle); }
+.as-meter-stats dd { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.as-meter-criteria { margin-top: 10px; font-size: var(--fs-micro); color: var(--c-ink-muted); word-break: break-word; }
+.as-meter-criteria-label { font-weight: 700; }
+
+/* ---------- Issue list ---------- */
+
+.as-issue {
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-left: 4px solid var(--c-border-strong);
+  border-radius: var(--radius-sm);
+  padding: 11px 13px;
+}
+.as-issue-critical { border-left-color: var(--sev-critical); }
+.as-issue-serious  { border-left-color: var(--sev-serious); }
+.as-issue-moderate { border-left-color: var(--sev-moderate); }
+.as-issue-minor    { border-left-color: var(--sev-minor); }
+.as-issue-review   { border-left-color: var(--sev-review); }
+
+.as-issue-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 7px; }
+.as-issue-id { margin-left: auto; }
+.as-issue-title { font-size: var(--fs-base); font-weight: 600; line-height: 1.4; }
+.as-issue-actions {
+  display: flex; gap: 4px; flex-wrap: wrap;
+  margin-top: 9px; padding-top: 9px;
+  border-top: 1px solid var(--c-border);
+}
+.as-issue-count { font-size: var(--fs-micro); color: var(--c-ink-subtle); margin-right: auto; align-self: center; }
+.as-issue-shot { margin-top: 8px; border: 1px solid var(--c-border); border-radius: var(--radius-sm); overflow: hidden; }
+.as-issue-shot img { display: block; width: 100%; height: auto; max-height: 160px; object-fit: contain; background: var(--c-surface-sunken); }
+
+/* ---------- Disclosure ---------- */
+
+.as-disclosure { border: 1px solid var(--c-border); border-radius: var(--radius); overflow: hidden; background: var(--c-surface); }
+.as-disclosure-btn {
+  font: inherit;
+  width: 100%;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px;
+  min-height: 40px;
+  background: var(--c-surface-muted);
+  border: 0;
+  border-bottom: 1px solid transparent;
+  cursor: pointer;
+  text-align: left;
+  color: var(--c-ink);
+}
+.as-disclosure-btn:hover { background: var(--c-surface-sunken); }
+.as-disclosure-btn[aria-expanded="true"] { border-bottom-color: var(--c-border); }
+.as-disclosure-summary { font-size: var(--fs-small); font-weight: 600; margin-right: auto; }
+.as-chev { display: inline-block; transition: transform 0.15s ease; color: var(--c-ink-subtle); }
+.as-chev.is-open { transform: rotate(180deg); }
+.as-disclosure-body { padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; }
+
+/* ---------- Fields ---------- */
+
+.as-field { display: flex; flex-direction: column; gap: 5px; }
+.as-label { font-size: var(--fs-micro); font-weight: 700; color: var(--c-ink); }
+.as-field-desc { font-size: var(--fs-micro); color: var(--c-ink-subtle); }
+.as-field-err { font-size: var(--fs-micro); color: var(--sev-critical); font-weight: 600; }
+.as-input, .as-select {
+  font: inherit;
+  font-size: var(--fs-small);
+  padding: 7px 9px;
+  min-height: 34px;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+.as-input:hover, .as-select:hover { border-color: var(--c-brand); }
+
+/* ---------- Dialog ---------- */
+
+.as-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 2147483647;
+  pointer-events: auto;
+}
+.as-dialog {
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius);
+  width: min(560px, 100%);
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px -24px rgba(0, 0, 0, 0.6);
+}
+.as-dialog-head {
+  display: flex;
+  /* flex-start, not center: with a title that wraps to two or three lines a
+     centred close button drifts away from the row it belongs to. */
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--c-border);
+  flex: none;
+}
+.as-dialog-title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: 1.35;
+  /* Take the free space by growing, not by an auto margin the reset can undo. */
+  flex: 1 1 auto;
+  min-width: 0;
+  /* Centre the first line of the title against the 32px close button, computed
+     from the line box itself (1lh) rather than a hand-tuned offset — so it
+     stays aligned if the font size or line height changes. Clamped at 0 so a
+     larger line box never pushes the title down. */
+  padding-top: max(0px, calc((32px - 1lh) / 2));
+}
+.as-dialog-head .as-icon-btn { flex: none; }
+.as-dialog-body { padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.as-divider { height: 1px; background: var(--c-border); border: 0; margin: 2px 0; }
+.as-dialog-foot {
+  display: flex; gap: 8px; justify-content: flex-end;
+  padding: 12px 15px;
+  border-top: 1px solid var(--c-border);
+  background: var(--c-surface-muted);
+  flex: none;
+  flex-wrap: wrap;
+}
+
+/* ---------- Code ---------- */
+
+.as-code { border: 1px solid var(--c-border); border-radius: var(--radius-sm); overflow: hidden; }
+.as-code-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 9px;
+  background: var(--c-surface-muted);
+  border-bottom: 1px solid var(--c-border);
+}
+.as-code-lang { font-size: var(--fs-micro); font-weight: 700; color: var(--c-ink-subtle); text-transform: uppercase; letter-spacing: 0.05em; margin-right: auto; }
+.as-code pre {
+  margin: 0;
+  padding: 10px 11px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--fs-micro);
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* ---------- Diff ---------- */
+
+.as-diff { display: flex; flex-direction: column; gap: 8px; }
+.as-diff-side { border: 1px solid var(--c-border); border-radius: var(--radius-sm); overflow: hidden; }
+.as-diff-head { padding: 5px 9px; font-size: var(--fs-micro); font-weight: 700; }
+.as-diff-before .as-diff-head { background: var(--sev-critical-wash); color: var(--sev-critical); border-bottom: 1px solid var(--sev-critical-border); }
+.as-diff-after .as-diff-head { background: var(--sev-pass-wash); color: var(--sev-pass); border-bottom: 1px solid var(--sev-pass-border); }
+.as-diff pre {
+  margin: 0; padding: 9px 11px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--fs-micro);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+
+/* ---------- Notices ---------- */
+
+.as-notice {
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: var(--fs-small);
+}
+.as-notice-info { background: var(--c-brand-soft); border-color: var(--c-border); color: var(--c-ink-muted); }
+.as-notice-warn { background: var(--sev-moderate-wash); border-color: var(--sev-moderate-border); color: var(--sev-moderate); }
+.as-notice-error { background: var(--sev-critical-wash); border-color: var(--sev-critical-border); color: var(--sev-critical); }
+.as-notice-success { background: var(--sev-pass-wash); border-color: var(--sev-pass-border); color: var(--sev-pass); }
+.as-notice strong { font-weight: 700; }
+
+/* ---------- Toasts ---------- */
+
+.as-toasts {
+  position: fixed;
+  bottom: 16px; right: 16px;
+  display: flex; flex-direction: column; gap: 8px;
+  max-width: 320px;
+  z-index: 2147483647;
+  pointer-events: auto;
+}
+.as-toast {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid;
+  font-size: var(--fs-small);
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.5);
+  background: var(--c-surface);
+}
+.as-toast-text { flex: 1; }
+.as-toast-info { border-color: var(--c-border); color: var(--c-ink); }
+.as-toast-success { border-color: var(--sev-pass-border); background: var(--sev-pass-wash); color: var(--sev-pass); }
+.as-toast-error { border-color: var(--sev-critical-border); background: var(--sev-critical-wash); color: var(--sev-critical); }
+
+/* ---------- Empty ---------- */
+
+.as-empty { text-align: center; padding: 28px 16px; color: var(--c-ink-subtle); }
+.as-empty-icon { font-size: 26px; margin-bottom: 8px; opacity: 0.6; }
+.as-empty-title { font-size: var(--fs-base); font-weight: 600; color: var(--c-ink-muted); }
+.as-empty-body { margin-top: 6px; font-size: var(--fs-small); }
+
+/* ---------- Progress ---------- */
+
+.as-progress { height: 6px; background: var(--c-surface-sunken); border-radius: 3px; overflow: hidden; }
+.as-progress-bar { height: 100%; background: var(--c-brand); transition: width 0.2s ease; }
+
+/* ---------- Simulation list ---------- */
+
+.as-sim-list { display: flex; flex-direction: column; gap: 6px; }
+.as-sim {
+  font: inherit;
+  display: flex; align-items: center; gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  min-height: 44px;
+  text-align: left;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface);
+  cursor: pointer;
+  color: var(--c-ink);
+}
+.as-sim:hover { border-color: var(--c-brand); }
+.as-sim[aria-pressed="true"] { background: var(--c-brand-soft); border-color: var(--c-brand); }
+.as-sim-name { font-size: var(--fs-small); font-weight: 600; display: block; }
+.as-sim-desc { font-size: var(--fs-micro); color: var(--c-ink-subtle); display: block; }
+.as-sim-state { margin-left: auto; font-size: var(--fs-micro); font-weight: 700; color: var(--c-brand-dark); }
+
+/* ---------- History ---------- */
+
+.as-history-item {
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--c-surface);
+}
+.as-history-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.as-history-url { font-size: var(--fs-micro); color: var(--c-ink-muted); word-break: break-all; }
+.as-history-diff { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .as-panel-root *, .as-panel-root *::before, .as-panel-root *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+
+/* ============================================================
+   POPUP
+   The panel is a dense tool surface; the popup is a short landing
+   page with three jobs (scan this page, scan several, configure AI).
+   It gets more structure — a branded header and one card per job —
+   because a flat list of three unlabelled regions read as unfinished.
+   ============================================================ */
+
+.as-popup {
+  width: 400px;
+  min-height: 200px;
+  background: var(--c-surface-sunken);
+  display: flex;
+  flex-direction: column;
+}
+
+.as-popup-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 15px;
+  /* A solid colour first, then the gradient over it. The colour is the real
+     contrast guarantee: it survives a gradient that fails to paint, and it is
+     what an automated contrast checker can actually read — a gradient is a
+     background-image, invisible to anything inspecting background-color. */
+  background-color: #1d4ed8;
+  background-image: linear-gradient(135deg, #1d4ed8, #3b82f6);
+  /* Fixed blues rather than tokens, so the white text on top is correct in
+     both themes instead of depending on a value that could flip. */
+  color: #fff;
+  flex: none;
+}
+.as-popup-mark { flex: none; width: 34px; height: 34px; display: block; }
+.as-popup-head h1 {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: #fff;
+}
+.as-popup-head p {
+  font-size: var(--fs-micro);
+  /* 0.82 on the gradient stays above 4.5:1; a lighter value would not. */
+  color: rgba(255, 255, 255, 0.82);
+  margin-top: 1px;
+}
+.as-popup-body {
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.as-card {
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+/* A coloured rail per job, so the three regions are distinguishable at a
+   glance without relying on reading the heading. */
+.as-card[data-accent="scan"]     { border-left: 3px solid var(--c-brand); }
+.as-card[data-accent="multi"]    { border-left: 3px solid var(--sev-review); }
+.as-card[data-accent="ai"]       { border-left: 3px solid var(--sev-moderate); }
+
+.as-card-head { display: flex; align-items: center; gap: 8px; }
+.as-card-icon {
+  flex: none;
+  width: 26px; height: 26px;
+  border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px;
+  background: var(--c-surface-sunken);
+  color: var(--c-ink-muted);
+}
+.as-card[data-accent="scan"]  .as-card-icon { background: var(--c-brand-soft);    color: var(--c-brand-strong); }
+.as-card[data-accent="multi"] .as-card-icon { background: var(--sev-review-wash); color: var(--sev-review); }
+.as-card[data-accent="ai"]    .as-card-icon { background: var(--sev-moderate-wash); color: var(--sev-moderate); }
+
+.as-card-head h2 {
+  font-size: var(--fs-base);
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.as-card-note { font-size: var(--fs-micro); color: var(--c-ink-muted); }
+.as-card-note strong { color: var(--c-ink); font-weight: 600; }
+
+.as-popup-foot {
+  padding: 9px 15px 11px;
+  border-top: 1px solid var(--c-border);
+  background: var(--c-surface);
+}
+.as-popup-foot p { font-size: var(--fs-micro); color: var(--c-ink-muted); }
+
+/* Full-width primary action inside a card. */
+.as-btn-block { width: 100%; justify-content: center; }
+
+/* One provider's settings, grouped so the four do not read as a flat list of
+   eight unlabelled fields. */
+.as-provider {
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--c-surface-muted);
+}
+.as-provider-row { display: flex; align-items: center; gap: 8px; }
+.as-provider-row .as-provider-name { font-size: var(--fs-small); font-weight: 700; flex: 1 1 auto; }
+.as-provider-row .as-btn-subtle { padding: 2px 7px; min-height: 24px; }
+
+/* Real bullets, for the few places a list reads better than prose. */
+.as-bullets { list-style: disc; padding-left: 19px; display: flex; flex-direction: column; gap: 4px; }
+.as-bullets li { font-size: var(--fs-micro); color: var(--c-ink-muted); }
+.as-bullets code {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.92em;
+  background: var(--c-surface-sunken);
+  border: 1px solid var(--c-border);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.as-card-note code {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.92em;
+  background: var(--c-surface-sunken);
+  border: 1px solid var(--c-border);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+
+/* A select must not silently truncate its own label. */
+.as-select { text-overflow: ellipsis; }

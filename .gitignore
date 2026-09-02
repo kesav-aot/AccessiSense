@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+/dist/icons
+/dist
+
+# Generated icons are committed so the unpacked extension always loads;
+# regenerate with `npm run icons`.

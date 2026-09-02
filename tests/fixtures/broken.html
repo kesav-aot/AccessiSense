@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Deliberately broken page</title>
+<style>
+  button:focus, a:focus { outline: none; }
+  body { font-family: sans-serif; }
+  .low { color: #bbb; background: #fff; }
+  .scrollbox { height: 60px; overflow-y: auto; }
+  @keyframes spin { from { transform: rotate(0) } to { transform: rotate(360deg) } }
+  .spinner { animation: spin 2s linear infinite; width: 20px; height: 20px; background: #333; }
+</style>
+</head>
+<body>
+  <a href="#nowhere">Skip to content</a>
+
+  <img src="logo.png">
+  <img src="hero.jpg" alt="">
+
+  <h1>Broken page</h1>
+  <h4>Skipped straight to h4</h4>
+  <h2></h2>
+
+  <div onclick="void 0">Clickable div with no role</div>
+  <div role="button">Unreachable custom button</div>
+  <button role="button">Correct button with a redundant role</button>
+  <a role="link" href="/ok">Correct link with a redundant role</a>
+
+  <span id="close-label">Close this dialog</span>
+  <a href="/x" aria-labelledby="close-label"><svg width="10" height="10"></svg></a>
+
+  <a href="/y">click here</a>
+  <a href="/z" target="_blank">External docs</a>
+  <p>Body text with <a href="/inline">an inline link</a> inside a sentence that continues for a while.</p>
+
+  <form>
+    <input type="text" placeholder="Email address">
+    <input type="text" name="firstname">
+    <input type="radio" name="plan"><input type="radio" name="plan">
+    <input type="text" required id="req"><label for="req">Company</label>
+  </form>
+
+  <iframe src="about:blank"></iframe>
+  <video src="v.mp4"></video>
+
+  <table><tr><td>a</td><td>b</td></tr></table>
+
+  <div class="scrollbox"><p>one</p><p>two</p><p>three</p><p>four</p><p>five</p><p>six</p></div>
+  <div class="spinner"></div>
+
+  <div role="dialog"><input type="text"><button>Submit</button></div>
+
+  <p class="low">Low contrast paragraph text that should be reported by the colour-contrast rule.</p>
+  <button style="width:14px;height:14px"></button>
+  <div aria-expanded="false">Static aria-expanded</div>
+  <div aria-live="loud">Bad live region</div>
+</body>
+</html>

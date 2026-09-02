@@ -3,250 +3,233 @@ import {
     buildAxeConfig,
     getWCAGLevelFromTags,
     getWCAGVersionsFromTags,
-    WCAG_LEVELS
+    getIntroducedVersion,
+    matchesWCAGSelection,
 } from '../utils/wcagConfig.js';
-
+import { EXCLUDED_SELECTORS } from '../utils/dom.js';
 import { runAllCustomValidators } from './CustomValidators.js';
 
-// Track if a scan is currently running (shared promise)
-let currentScanPromise = null;
-let scanTimeout = null;
+// Re-exported so existing importers keep working; the implementation lives in
+// wcagConfig.js so the Node CLI can apply the same filter without loading
+// axe-core.
+export { matchesWCAGSelection };
 
 /**
- * Check if a violation matches the selected WCAG levels AND version
- * @param {Object} violation - Axe-core violation object
- * @param {Array<string>} selectedLevels - Selected WCAG levels
- * @param {boolean} includeBestPractices - Whether to include best practices
- * @param {string} selectedVersion - Selected WCAG version (e.g., '2.0', '2.1', '2.2')
- * @returns {boolean} True if violation matches selected levels AND version
+ * In-flight scans, keyed by configuration.
+ *
+ * Previously a single module-level promise was shared by every caller, and the
+ * 30-second "failsafe" nulled it without aborting axe.run(). A second scan then
+ * started concurrently, and when the first finally settled its `finally` block
+ * cleared the *second* scan's guard — defeating the deduplication exactly when
+ * it was needed. Keying by config also means a scan for a different
+ * configuration is no longer served a cached result for the wrong one.
  */
-function matchesWCAGLevels(violation, selectedLevels, includeBestPractices = true, selectedVersion = '2.1') {
-    if (!selectedLevels || selectedLevels.length === 0) {
-        return true; // No filter, show all
-    }
+const inFlight = new Map();
 
-    // Always show custom validators if they found something
-    if (violation.source === 'custom-validator') {
-        return true;
-    }
+const AXE_TIMEOUT_MS = 30_000;
 
-    const violationLevel = getWCAGLevelFromTags(violation.tags);
+/** Stable key for a scan configuration. */
+function configKey(config) {
+    return JSON.stringify({
+        levels: [...(config.levels || [])].sort(),
+        version: config.version || null,
+        bestPractices: config.includeBestPractices !== false,
+        advisory: config.includeAdvisory !== false,
+    });
+}
 
-    // If it's a best practice issue and we're including them, show it
-    if (!violationLevel && violation.tags && violation.tags.includes('best-practice')) {
-        return includeBestPractices;
-    }
-
-    // WCAG VERSION FILTERING: Check if violation applies to selected version
-    if (selectedVersion && violation.wcagVersions && violation.wcagVersions.length > 0) {
-        const selectedVersionNum = parseFloat(selectedVersion);
-        // Only include rules from selected version or earlier
-        const matchesVersion = violation.wcagVersions.some(versionStr => {
-            const versionNum = parseFloat(versionStr);
-            return versionNum <= selectedVersionNum;
-        });
-        if (!matchesVersion) {
-            return false; // Rule is from a newer WCAG version, exclude it
-        }
-    }
-
-    // Convert selected levels to standard format (A, AA, AAA)
-    const selectedLevelNames = selectedLevels.map(level => {
-        if (level === WCAG_LEVELS.A || level === 'wcag-a') return 'A';
-        if (level === WCAG_LEVELS.AA || level === 'wcag-aa') return 'AA';
-        if (level === WCAG_LEVELS.AAA || level === 'wcag-aaa') return 'AAA';
-        return null;
-    }).filter(Boolean);
-
-    // Check if violation level is in selected levels
-    // Note: WCAG is cumulative - AA includes A, AAA includes AA and A
-    if (selectedLevelNames.includes('AAA')) {
-        return true; // AAA includes all levels
-    }
-    if (selectedLevelNames.includes('AA')) {
-        return violationLevel === 'A' || violationLevel === 'AA';
-    }
-    if (selectedLevelNames.includes('A')) {
-        return violationLevel === 'A';
-    }
-
-    return false;
+/** Context excluding the extension's own injected DOM. */
+function buildContext() {
+    return { exclude: EXCLUDED_SELECTORS.map((sel) => [sel]) };
 }
 
 /**
- * Run accessibility scan with optional WCAG configuration
- * @param {Object} config - Scan configuration
- * @param {Array<string>} config.levels - WCAG levels to test (e.g., ['wcag-a', 'wcag-aa'])
- * @param {string} config.version - WCAG version (e.g., '2.1')
- * @returns {Array} Array of violations enriched with WCAG metadata
+ * Run an accessibility scan.
+ *
+ * @param {Object} [config]
+ * @param {Array<string>} [config.levels] - e.g. ['wcag-aa']
+ * @param {string} [config.version] - '2.0' | '2.1' | '2.2'
+ * @param {boolean} [config.includeBestPractices]
+ * @param {boolean} [config.includeAdvisory]
+ * @returns {Promise<{issues: Array, metrics: Object, environment: Object, coverage: Object, error?: string}>}
  */
 export const runScan = async (config = {}) => {
-    // If a scan is already running, return the same promise to avoid overlap
-    if (currentScanPromise) {
-        return currentScanPromise;
-    }
+    const key = configKey(config);
+    const existing = inFlight.get(key);
+    if (existing) return existing;
 
-    currentScanPromise = (async () => {
-        // Build axe-core configuration based on WCAG preferences
-        const axeConfig = {
-            runOnly: {
-                type: 'tag',
-                values: ['wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice', 'experimental', 'section508']
-            },
-            resultTypes: ['violations', 'incomplete']
-        };
+    const promise = executeScan(config).finally(() => {
+        // Only ever clear our own entry.
+        if (inFlight.get(key) === promise) inFlight.delete(key);
+    });
 
-        axeConfig.iframes = true;
-        axeConfig.preload = false;
-
-        const context = {
-            exclude: [
-                ['#accessisense-root'],
-                ['#accessisense-filters'],
-                ['#accessisense-sidebar-root'],
-                ['.accessisense-overlay'],
-                ['[id^="accessisense-"]'],
-                ['[id^="jam-coms-"]'],
-                ['[id^="jam-root-"]'],
-                ['.jam-extension'],
-                ['#jam-sidebar-root'],
-                ['[class*="accessisense-"]']
-            ]
-        };
-
-        // Safety timeout - axe-core can occasionally hang on complex sites
-        const AXE_TIMEOUT = 30000; // 30 seconds
-
-        try {
-            // Clear any old timeout
-            if (scanTimeout) clearTimeout(scanTimeout);
-
-            // Set a failsafe to clear the scanning state if it hangs
-            scanTimeout = setTimeout(() => {
-                if (currentScanPromise) {
-                    console.warn('AccessiSense: Scan timed out after 30s. Resetting state.');
-                    currentScanPromise = null;
-                }
-            }, AXE_TIMEOUT);
-
-            let results;
-            try {
-                results = await axe.run(context, axeConfig);
-            } catch (initialError) {
-                console.warn('AccessiSense: Initial scan failed, retrying without iframes...', initialError);
-                axeConfig.iframes = false;
-                results = await axe.run(context, axeConfig);
-            }
-
-            // Enrich violations with WCAG level and version metadata
-            let enrichedViolations = results.violations.map(violation => ({
-                ...violation,
-                wcagLevel: getWCAGLevelFromTags(violation.tags),
-                wcagVersions: getWCAGVersionsFromTags(violation.tags),
-                resultType: 'violation'
-            }));
-
-            // CRITICAL: Also capture incomplete results (issues needing human review)
-            let incompleteIssues = results.incomplete.map(incomplete => ({
-                ...incomplete,
-                wcagLevel: getWCAGLevelFromTags(incomplete.tags),
-                wcagVersions: getWCAGVersionsFromTags(incomplete.tags),
-                resultType: 'incomplete',
-                impact: incomplete.impact || 'moderate',
-                help: `[Needs Review] ${incomplete.help}`,
-                description: `${incomplete.description || ''} This issue requires manual review or AI analysis to confirm.`
-            }));
-
-            // Run Custom Validators
-            try {
-                const customIssues = runAllCustomValidators();
-                if (customIssues && customIssues.length > 0) {
-                    enrichedViolations = [...enrichedViolations, ...customIssues];
-                }
-            } catch (customError) {
-                console.error('AccessiSense: Custom validation failed', customError);
-            }
-
-            // Combine all results
-            let allIssues = [...enrichedViolations, ...incompleteIssues];
-
-            // Post-scan filtering
-            if (config.levels && config.levels.length > 0) {
-                allIssues = allIssues.filter(violation =>
-                    matchesWCAGLevels(violation, config.levels, config.includeBestPractices, config.version)
-                );
-            }
-
-            // Capture Page Metrics for coverage
-            const metrics = await getPageMetrics();
-
-            return {
-                issues: allIssues,
-                metrics: metrics,
-                environment: {
-                    viewport: {
-                        width: window.innerWidth,
-                        height: window.innerHeight
-                    },
-                    userAgent: navigator.userAgent,
-                    timestamp: new Date().toISOString()
-                }
-            };
-        } catch (error) {
-            console.error('AccessiSense: Scan failed completely', error);
-            return { issues: [], error: error.message };
-        } finally {
-            currentScanPromise = null;
-            if (scanTimeout) {
-                clearTimeout(scanTimeout);
-                scanTimeout = null;
-            }
-        }
-    })();
-
-    return currentScanPromise;
+    inFlight.set(key, promise);
+    return promise;
 };
 
-/**
- * Capture performance and structure metrics related to accessibility
- */
-async function getPageMetrics() {
-    const metrics = {
-        domDepth: 0,
-        totalElements: document.querySelectorAll('*').length,
-        interactiveElements: document.querySelectorAll('a, button, input, select, textarea').length,
-        scripts: document.querySelectorAll('script').length,
-        iframes: document.querySelectorAll('iframe').length,
-        pageWeight: 0, // In bytes
-        loadTime: 0
+async function executeScan(config) {
+    const levels = config.levels?.length ? config.levels : ['wcag-aa'];
+    const version = config.version || '2.1';
+    const includeBestPractices = config.includeBestPractices !== false;
+    const includeAdvisory = config.includeAdvisory !== false;
+
+    // Ask axe only for the tags the selection needs, instead of running every
+    // tag and post-filtering. The extension and the CLI now derive their tag
+    // set from the same buildAxeConfig() call, so both report the same rules.
+    const base = buildAxeConfig(levels, version, includeBestPractices);
+    const axeConfig = {
+        runOnly: base.runOnly,
+        resultTypes: ['violations', 'incomplete'],
+        iframes: true,
+        preload: false,
     };
 
-    // Calculate DOM depth
+    const context = buildContext();
+    let timedOut = false;
+
+    try {
+        // A real timeout: the race rejects, so the caller is told the scan did
+        // not finish rather than being handed a silently-empty result.
+        const withTimeout = (promise) =>
+            Promise.race([
+                promise,
+                new Promise((_, reject) =>
+                    setTimeout(() => {
+                        timedOut = true;
+                        reject(new Error(`Scan exceeded ${AXE_TIMEOUT_MS / 1000}s`));
+                    }, AXE_TIMEOUT_MS)
+                ),
+            ]);
+
+        let results;
+        try {
+            results = await withTimeout(axe.run(context, axeConfig));
+        } catch (initialError) {
+            if (timedOut) throw initialError;
+            console.warn('AccessiSense: scan failed, retrying without iframes', initialError);
+            results = await withTimeout(axe.run(context, { ...axeConfig, iframes: false }));
+        }
+
+        const enrich = (item, resultType) => ({
+            ...item,
+            wcagLevel: getWCAGLevelFromTags(item.tags),
+            wcagVersions: getWCAGVersionsFromTags(item.tags),
+            introducedVersion: getIntroducedVersion(item.tags),
+            tier: (item.tags || []).includes('best-practice') ? 'advisory' : 'wcag',
+            resultType,
+            needsReview: resultType === 'incomplete',
+        });
+
+        const violations = (results.violations || []).map((v) => enrich(v, 'violation'));
+
+        // Findings axe could not decide on. Kept as a separate resultType with a
+        // needsReview flag rather than prefixing "[Needs Review]" onto the rule
+        // text, which leaked into CSV exports and report headings and could not
+        // be filtered or counted.
+        const incomplete = (results.incomplete || []).map((item) => ({
+            ...enrich(item, 'incomplete'),
+            impact: item.impact || 'moderate',
+            description: `${item.description || ''} Requires manual confirmation.`.trim(),
+        }));
+
+        let customIssues = [];
+        try {
+            customIssues = runAllCustomValidators({ includeAdvisory }) || [];
+        } catch (customError) {
+            console.error('AccessiSense: custom validation failed', customError);
+        }
+
+        const all = [...violations, ...incomplete, ...customIssues];
+        const filtered = all.filter((item) =>
+            matchesWCAGSelection(item, levels, includeBestPractices, version)
+        );
+
+        const metrics = getPageMetrics();
+
+        return {
+            issues: filtered,
+            metrics,
+            // What the scan actually looked at, so a report can say so.
+            coverage: {
+                levels,
+                version,
+                includeBestPractices,
+                includeAdvisory,
+                axeTags: base.runOnly.values,
+                rulesEvaluated: (results.violations?.length || 0) +
+                    (results.passes?.length || 0) +
+                    (results.incomplete?.length || 0),
+                filteredOut: all.length - filtered.length,
+                customValidatorsRun: true,
+            },
+            environment: {
+                viewport: { width: window.innerWidth, height: window.innerHeight },
+                userAgent: navigator.userAgent,
+                axeVersion: axe.version,
+                timestamp: new Date().toISOString(),
+            },
+        };
+    } catch (error) {
+        console.error('AccessiSense: scan failed', error);
+        // Report the failure rather than returning an empty issue list, which
+        // is indistinguishable from a clean page.
+        return {
+            issues: [],
+            metrics: null,
+            error: error?.message || String(error),
+            timedOut,
+            environment: {
+                viewport: { width: window.innerWidth, height: window.innerHeight },
+                timestamp: new Date().toISOString(),
+            },
+        };
+    }
+}
+
+/**
+ * Page metrics used for coverage reporting and the risk-index denominator.
+ *
+ * DOM depth is computed in a single pass with an explicit stack. The previous
+ * version walked from every element back to the root (O(n·depth)), which on a
+ * large page was a measurable freeze on its own.
+ */
+export function getPageMetrics() {
+    const metrics = {
+        domDepth: 0,
+        totalElements: 0,
+        interactiveElements: 0,
+        scripts: 0,
+        iframes: 0,
+        pageWeight: 0,
+        loadTime: 0,
+    };
+
+    try {
+        metrics.totalElements = document.querySelectorAll('*').length;
+        metrics.interactiveElements = document.querySelectorAll(
+            'a[href], button, input, select, textarea, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])'
+        ).length;
+        metrics.scripts = document.querySelectorAll('script').length;
+        metrics.iframes = document.querySelectorAll('iframe').length;
+    } catch { /* ignore */ }
+
     try {
         let maxDepth = 0;
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
-        while (walker.nextNode()) {
-            let depth = 0;
-            let node = walker.currentNode;
-            while (node.parentElement) {
-                depth++;
-                node = node.parentElement;
-            }
+        const stack = [[document.documentElement, 1]];
+        while (stack.length) {
+            const [node, depth] = stack.pop();
             if (depth > maxDepth) maxDepth = depth;
+            for (const child of node.children) stack.push([child, depth + 1]);
         }
         metrics.domDepth = maxDepth;
-    } catch (e) { }
+    } catch { /* ignore */ }
 
-    // Page weight from performance API
     try {
         const resources = performance.getEntriesByType('resource');
-        metrics.pageWeight = resources.reduce((acc, res) => acc + (res.transferSize || 0), 0);
-
-        const navigation = performance.getEntriesByType('navigation')[0];
-        if (navigation) {
-            metrics.loadTime = navigation.duration;
-        }
-    } catch (e) { }
+        metrics.pageWeight = resources.reduce((sum, r) => sum + (r.transferSize || 0), 0);
+        const [navigation] = performance.getEntriesByType('navigation');
+        if (navigation) metrics.loadTime = Math.round(navigation.duration);
+    } catch { /* ignore */ }
 
     return metrics;
 }

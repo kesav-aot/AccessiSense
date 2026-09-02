@@ -1,15 +1,15 @@
 {
     "manifest_version": 3,
     "name": "AccessiSense",
-    "version": "1.0.0",
-    "description": "AI-powered accessibility co-pilot for developers.",
+    "version": "1.1.0",
+    "description": "Accessibility auditing for developers: WCAG findings, keyboard checks and vision simulation, with optional AI explanations.",
     "permissions": [
         "activeTab",
         "scripting",
         "storage",
-        "sidePanel",
         "tabs",
-        "downloads"
+        "downloads",
+        "alarms"
     ],
     "host_permissions": [
         "https://generativelanguage.googleapis.com/*",
@@ -18,29 +18,48 @@
         "https://api.bytez.com/*"
     ],
     "action": {
-        "default_popup": "src/popup/index.html"
+        "default_popup": "src/popup/index.html",
+        "default_title": "AccessiSense"
     },
     "background": {
         "service_worker": "src/background/index.js",
         "type": "module"
     },
+    "commands": {
+        "toggle-panel": {
+            "suggested_key": {
+                "default": "Alt+Shift+A",
+                "mac": "Alt+Shift+A"
+            },
+            "description": "Open or close the AccessiSense panel"
+        }
+    },
+    "icons": {
+        "16": "public/icon-16.png",
+        "48": "public/icon-48.png",
+        "128": "public/icon-128.png"
+    },
+    "web_accessible_resources": [
+        {
+            "resources": [
+                "assets/*"
+            ],
+            "matches": [
+                "<all_urls>"
+            ]
+        }
+    ],
     "content_scripts": [
         {
             "matches": [
-                "<all_urls>"
+                "http://*/*",
+                "https://*/*"
             ],
             "js": [
                 "src/content/index.jsx"
             ],
-            "run_at": "document_idle"
+            "run_at": "document_idle",
+            "all_frames": false
         }
-    ],
-    "side_panel": {
-        "default_path": "src/sidepanel/index.html"
-    },
-    "icons": {
-        "16": "public/vite.svg",
-        "48": "public/vite.svg",
-        "128": "public/vite.svg"
-    }
+    ]
 }
