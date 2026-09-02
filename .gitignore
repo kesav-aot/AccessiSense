@@ -27,3 +27,6 @@ dist-ssr
 
 # Generated icons are committed so the unpacked extension always loads;
 # regenerate with `npm run icons`.
+
+# Packaged extension archives
+release/

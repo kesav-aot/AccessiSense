@@ -20,7 +20,11 @@
     "icons": "node scripts/make-icons.mjs",
     "scan": "node scripts/accessisense-cli.js",
     "verify": "npm run lint && npm run test && npm run build && npm run verify:extension",
-    "verify:extension": "node scripts/verify-extension.mjs"
+    "verify:extension": "node scripts/verify-extension.mjs",
+    "version:check": "node scripts/check-version.mjs",
+    "package": "npm run build && node scripts/package-extension.mjs",
+    "verify:package": "node scripts/verify-package.mjs",
+    "release:local": "npm run version:check && npm run verify && npm run package && npm run verify:package"
   },
   "dependencies": {
     "@crxjs/vite-plugin": "^2.2.1",

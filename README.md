@@ -15,6 +15,23 @@ meaningful number.
 
 ## Install
 
+### From a release
+
+Grab the latest zip from the [Releases](../../releases) page, unzip it, then:
+
+1. Open `chrome://extensions`
+2. Turn on **Developer mode**
+3. **Load unpacked** → select the unzipped folder (the one containing `manifest.json`)
+
+Keep the folder where it is — Chrome loads an unpacked extension from that path
+on every start, so moving or deleting it disables the extension.
+
+Chrome will not install a downloaded `.crx` outside the Web Store, so a zip plus
+**Load unpacked** is the only route for a build that is not published there. The
+same zip is what you upload to the Web Store dashboard.
+
+### From source
+
 Requires **Node 20.19 or newer** (see `.nvmrc`).
 
 ```bash
@@ -135,13 +152,42 @@ that produced them.
 ## Development
 
 ```bash
-npm run dev      # Vite dev server
-npm run build    # Build to dist/
-npm run lint     # ESLint
-npm test         # Vitest (322 tests)
-npm run verify   # lint + test + build, as CI runs it
-npm run icons    # Regenerate the extension icons
+npm run dev              # Vite dev server
+npm run build            # Build to dist/
+npm run lint             # ESLint
+npm test                 # Vitest
+npm run verify           # lint + test + build + real-Chrome checks, as CI runs it
+npm run package          # Build and zip to release/
+npm run verify:package   # Unzip the artefact and load it into Chrome
+npm run version:check    # package.json / manifest / tag agreement
+npm run icons            # Regenerate the extension icons
+npm run release:local    # Everything above, in release order
 ```
+
+### Cutting a release
+
+Versions live in three places and Chrome only reads the manifest, so they move
+together:
+
+```bash
+# 1. Bump package.json and src/manifest.json to the same version
+npm run version:check
+
+# 2. Rehearse the whole pipeline locally
+npm run release:local
+
+# 3. Tag and push — CI verifies, packages and publishes
+git tag v1.2.0 && git push origin v1.2.0
+```
+
+CI runs the full verification on the tag, unzips the artefact and loads it into
+Chrome, and only then creates the GitHub Release with the zip attached. The tag
+must match the manifest version: a release tagged `v1.2.0` shipping manifest
+`1.1.0` would install as `1.1.0` and no existing install would ever update, so
+the build fails instead.
+
+Every branch and PR build also uploads the zip as a workflow artifact, so you
+can install a build without tagging.
 
 CI runs `verify` plus a **self-audit**: the extension's own UI is scanned by its own
 validators, and the build fails on any critical or serious finding. A tool that reports

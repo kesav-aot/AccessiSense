@@ -3,7 +3,11 @@ name: CI
 on:
   push:
     branches: ['**']
+    # A tag is what triggers a release. Pushing v1.2.0 runs the same
+    # verification as any other push, then publishes only if it all passes.
+    tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
 jobs:
   verify:
@@ -41,6 +45,13 @@ jobs:
               echo "Could not relax the restriction; the launcher will fall back."
           fi
 
+      # Chrome reads the manifest version, not the tag. A release tagged v1.2.0
+      # that ships manifest 1.1.0 installs as 1.1.0 and no existing install
+      # ever updates — silently. Checked on every run, and against the tag when
+      # there is one.
+      - name: Check the version is consistent
+        run: node scripts/check-version.mjs "${{ github.ref_type == 'tag' && github.ref_name || '' }}"
+
       - name: Lint
         run: npm run lint
 
@@ -60,3 +71,99 @@ jobs:
       # CSSOM and React-timing defects were actually found.
       - name: Verify the built extension in Chrome
         run: npm run verify:extension
+
+      - name: Package the extension
+        id: package
+        run: node scripts/package-extension.mjs release
+
+      # dist/ working is not the same as the artefact working. This unzips what
+      # users actually download and loads *that* into Chrome.
+      - name: Verify the packaged artefact installs
+        run: npm run verify:package
+
+      # Available on every run, so a branch or PR build can be installed and
+      # tried without cutting a tag.
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        # Only a build that passed every gate. With `always()` a run that failed
+        # before packaging would also fail here for having no file to upload,
+        # burying the real error under a second one.
+        if: success()
+        with:
+          name: accessisense-extension
+          path: release/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    # Only for a version tag, and only once verify has passed end to end.
+    needs: verify
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the verified build
+        uses: actions/download-artifact@v4
+        with:
+          name: accessisense-extension
+          path: release
+
+      - name: Prepare the release notes
+        id: notes
+        run: |
+          set -euo pipefail
+          ZIP=$(ls release/*.zip | head -1)
+          NAME=$(basename "$ZIP")
+          SHA=$(sha256sum "$ZIP" | cut -d' ' -f1)
+          SIZE=$(du -h "$ZIP" | cut -f1)
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+
+          cat > release-notes.md <<NOTES
+          Chrome extension build for \`${{ github.ref_name }}\`.
+
+          ## Install
+
+          Chrome only installs unpacked extensions or Web Store items, so this is a
+          folder install rather than a double-click:
+
+          1. Download **$NAME** below and unzip it.
+          2. Open \`chrome://extensions\`.
+          3. Turn on **Developer mode** (top right).
+          4. Click **Load unpacked** and select the unzipped folder — the one
+             containing \`manifest.json\`.
+          5. Pin AccessiSense from the extensions menu, then open any normal web
+             page and press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>.
+
+          Keep the unzipped folder where it is: Chrome loads an unpacked
+          extension from that path on every start, so deleting or moving it
+          disables the extension.
+
+          The same archive is what you upload to the Chrome Web Store dashboard —
+          \`manifest.json\` is at its root, as the store requires.
+
+          ## Verified before publishing
+
+          This build passed lint, the unit suite, a self-audit of its own UI, a
+          real-Chrome check of the built extension, and an install check of this
+          exact archive unzipped into a clean directory.
+
+          ## Checksum
+
+          \`\`\`
+          SHA-256  $SHA
+          Size     $SIZE
+          \`\`\`
+          NOTES
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            "${{ steps.notes.outputs.zip }}" \
+            --title "AccessiSense ${{ github.ref_name }}" \
+            --notes-file release-notes.md \
+            --verify-tag
