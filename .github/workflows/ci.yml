@@ -25,6 +25,22 @@ jobs:
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
 
+      # Chrome's sandbox is a real security boundary and this tool renders
+      # untrusted pages, so it should stay on. Ubuntu 23.10+ — which these
+      # runners are built on — blocks unprivileged user namespaces via AppArmor,
+      # and Chrome then aborts with "No usable sandbox". Relaxing that here keeps
+      # the sandbox working instead of passing --no-sandbox.
+      #
+      # If a future runner image refuses this, scripts/launchBrowser.mjs detects
+      # the failure and retries without the sandbox, printing a warning — so the
+      # build degrades rather than breaking.
+      - name: Allow Chrome's sandbox to start
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || \
+              echo "Could not relax the restriction; the launcher will fall back."
+          fi
+
       - name: Lint
         run: npm run lint
 

@@ -465,6 +465,16 @@ where the caller read `{options}`, `helpUrl` missing on custom findings, string-
 `tabindex`. A typed `Issue` and `Provider` interface would eliminate the class.
 `@types/react` is already installed; the migration is not done.
 
+### Chrome's sandbox in CI
+
+`scripts/launchBrowser.mjs` is the single place either script starts Chrome. It
+keeps the sandbox on and only drops it when the OS refuses to provide one,
+warning when it does. The CI workflow relaxes
+`kernel.apparmor_restrict_unprivileged_userns` so the sandbox works properly on
+Ubuntu 23.10+ runners rather than relying on that fallback. If you add another
+Chrome launch site, route it through this module — passing `--no-sandbox`
+directly would remove the boundary on developers' machines as well as in CI.
+
 ### Screenshot evidence is heavy
 
 `html2canvas` is about 200 kB and is loaded on demand. Multi-page runs default to

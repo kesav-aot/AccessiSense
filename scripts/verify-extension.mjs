@@ -19,7 +19,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import puppeteer from 'puppeteer';
+import { launchBrowser } from './launchBrowser.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -162,7 +162,7 @@ const inspectPanel = () => {
 const { server, port } = await startServer();
 const base = `http://127.0.0.1:${port}`;
 
-const browser = await puppeteer.launch({
+const { browser, sandboxed } = await launchBrowser({
     headless: true,
     args: [
         `--disable-extensions-except=${DIST}`,
@@ -170,6 +170,7 @@ const browser = await puppeteer.launch({
         '--no-first-run',
     ],
 });
+if (!sandboxed) console.warn('AccessiSense: Chrome started without its sandbox.\n');
 
 try {
     // ---------- Service worker ----------

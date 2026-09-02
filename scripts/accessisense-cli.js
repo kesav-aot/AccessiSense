@@ -71,6 +71,11 @@ Options
   (file:// URLs are accepted, for auditing built HTML in CI)
   --headful                Run a visible browser
   --quiet                  Only print the summary line
+  --no-sandbox             Start Chrome without its sandbox. Only for
+                           containers that cannot provide one — it weakens the
+                           isolation between the scanned page and the host.
+                           Detected automatically where the OS forbids a
+                           sandbox, so it is rarely needed.
   -h, --help               Show this help
 
 Exit codes
@@ -101,6 +106,7 @@ export function parseArgs(argv) {
         waitFor: null,
         headful: false,
         quiet: false,
+        noSandbox: false,
         help: false,
     };
     const errors = [];
@@ -125,6 +131,7 @@ export function parseArgs(argv) {
         if (arg === '--exit-zero') { options.exitZero = true; continue; }
         if (arg === '--headful') { options.headful = true; continue; }
         if (arg === '--quiet') { options.quiet = true; continue; }
+        if (arg === '--no-sandbox') { options.noSandbox = true; continue; }
 
         if (arg === '--wcag') {
             const value = valueFor(arg, i++);
@@ -313,11 +320,16 @@ async function run(options) {
     }
     const axeSource = fs.readFileSync(axePath, 'utf8');
 
-    const { default: puppeteer } = await import('puppeteer');
-    const browser = await puppeteer.launch({
-        headless: !options.headful,
-        args: ['--disable-dev-shm-usage'],
-    });
+    const { launchBrowser } = await import('./launchBrowser.mjs');
+    const { browser } = await launchBrowser(
+        {
+            headless: !options.headful,
+            // /dev/shm is small in most containers; without this Chrome crashes
+            // on pages with large render surfaces.
+            args: ['--disable-dev-shm-usage'],
+        },
+        { noSandbox: options.noSandbox, quiet: options.json }
+    );
 
     try {
         const page = await browser.newPage();

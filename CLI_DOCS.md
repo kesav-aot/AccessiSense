@@ -43,6 +43,7 @@ npx accessisense <url> [options]
 | `--wait <selector>` | Wait for a selector before scanning. Useful for single-page apps. | — |
 | `--headful` | Run a visible browser. | off |
 | `--quiet` | Print only the verdict line. | off |
+| `--no-sandbox` | Start Chrome without its sandbox. See below. | off |
 | `-h`, `--help` | Show usage. | — |
 
 ### Exit codes
@@ -167,6 +168,26 @@ when you need it.
 
 To report without blocking while a backlog is being worked through, add `--exit-zero`
 and tighten to `--fail-on critical` once the critical findings are cleared.
+
+## Chrome's sandbox
+
+Chrome's sandbox is what stops a compromised renderer reaching the rest of the
+machine, and this tool loads arbitrary untrusted pages — so it is left **on**.
+
+Some environments cannot provide it. Ubuntu 23.10+ and the container images
+built on it restrict unprivileged user namespaces through AppArmor, and Chrome
+aborts at startup with `No usable sandbox`. The CLI detects that specific
+failure, retries without the sandbox, and prints a warning saying so.
+
+If you would rather keep the sandbox — the better option — allow user
+namespaces on the host:
+
+```bash
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+```
+
+To skip the sandbox deliberately (a disposable CI container, for instance), pass
+`--no-sandbox` or set `ACCESSISENSE_NO_SANDBOX=1`. Avoid it on a workstation.
 
 ## Notes
 
