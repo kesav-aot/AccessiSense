@@ -1,8 +1,4 @@
-# AccessiSense Documentation (Unified & Extended)
 
-A comprehensive, merged, and enhanced documentation combining both provided documents into a single, well‑structured Markdown guide.
-
----
 
 # 📘 AccessiSense: The AI‑Native Accessibility Co‑Pilot
 
